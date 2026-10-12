@@ -1,0 +1,18 @@
+:root {
+  color: #202124;
+  background: #f7f8fa;
+  font-family: system-ui, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  box-sizing: border-box;
+  margin: 0 auto;
+  max-width: 60rem;
+  padding: 3rem 1.5rem;
+}
