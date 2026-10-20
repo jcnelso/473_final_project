@@ -1,39 +1,47 @@
 # 473 Final Project
 
-A Flask, SQLite, and React starter application.
+A SwiftUI iPhone app backed by a Flask and SQLite API.
 
 ## Requirements
 
 - Python 3.12+
-- Node.js and npm
+- macOS and Xcode to build and run the iPhone app
 
-## Setup
+## Backend
 
-Create a local Python environment, install the app and its test dependencies,
-then install the JavaScript dependencies and build the React bundle:
+Create a local Python environment and install the backend and its test
+dependencies:
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install -e ".[test]"
-npm install
-npm run build
+.venv/bin/python -m pip install -e "./backend[test]"
 ```
 
-Start the development server:
+Start the API server from the repository root:
 
 ```sh
-.venv/bin/python -m flask --app app run --debug
+PYTHONPATH=backend .venv/bin/python -m flask --app app run --debug
 ```
 
-The site is served at <http://127.0.0.1:5000>. The JSON health endpoint is
-available at `/api/health`.
+The JSON health endpoint is available at <http://127.0.0.1:5000/api/health>.
 
-Run the backend tests with:
+Run the backend tests:
 
 ```sh
-.venv/bin/python -m pytest
+.venv/bin/python -m pytest backend/tests
 ```
 
-React source is in `src/`; Webpack writes the generated bundle to
-`app/static/js/bundle.js`. SQLite connections are managed by `app/model.py`.
-Add tables when the application's data model is defined.
+## iPhone app
+
+Open `ios/473FinalProject.xcodeproj` in Xcode, select an iPhone simulator or
+device, and run the `473FinalProject` target. SwiftUI source is in
+`ios/473FinalProject/`.
+
+The app is a native iOS frontend; it no longer uses the Flask server to render
+web pages. The Flask backend remains an API, and the iOS app can connect to it
+once a backend URL is configured. For an iPhone simulator, `localhost` refers
+to the Mac running the simulator; a physical iPhone needs the Mac's reachable
+network address.
+
+The backend package and tests are in `backend/app/` and `backend/tests/`.
+SQLite connections are managed by `backend/app/model.py`.
