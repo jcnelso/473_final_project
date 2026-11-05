@@ -8,11 +8,15 @@
 /* Begin PBXBuildFile section */
 		A10000000000000000000001 /* 473FinalProjectApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000001 /* 473FinalProjectApp.swift */; };
 		A10000000000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000002 /* ContentView.swift */; };
+		A10000000000000000000003 /* BLEManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000004 /* BLEManager.swift */; };
+		A10000000000000000000004 /* SensorPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000005 /* SensorPacket.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		B10000000000000000000001 /* 473FinalProjectApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = 473FinalProjectApp.swift; sourceTree = "<group>"; };
 		B10000000000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		B10000000000000000000004 /* BLEManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLEManager.swift; sourceTree = "<group>"; };
+		B10000000000000000000005 /* SensorPacket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensorPacket.swift; sourceTree = "<group>"; };
 		B10000000000000000000003 /* 473FinalProject.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = 473FinalProject.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -34,6 +38,8 @@
 			children = (
 				B10000000000000000000001 /* 473FinalProjectApp.swift */,
 				B10000000000000000000002 /* ContentView.swift */,
+				B10000000000000000000004 /* BLEManager.swift */,
+				B10000000000000000000005 /* SensorPacket.swift */,
 			);
 			path = 473FinalProject;
 			sourceTree = "<group>";
@@ -101,6 +107,8 @@
 			files = (
 				A10000000000000000000001 /* 473FinalProjectApp.swift in Sources */,
 				A10000000000000000000002 /* ContentView.swift in Sources */,
+				A10000000000000000000003 /* BLEManager.swift in Sources */,
+				A10000000000000000000004 /* SensorPacket.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -143,6 +151,7 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Connects to the sensor board over Bluetooth to stream its readings.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -160,6 +169,7 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Connects to the sensor board over Bluetooth to stream its readings.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";

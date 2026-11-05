@@ -43,5 +43,19 @@ once a backend URL is configured. For an iPhone simulator, `localhost` refers
 to the Mac running the simulator; a physical iPhone needs the Mac's reachable
 network address.
 
+The app scans for the sensor board by its advertised name, `STMGoBlue`,
+subscribes to its notifications, and shows the readings on the home screen.
+Bluetooth does not work in the simulator, so this needs a physical iPhone.
+Select a signing team under Signing & Capabilities before running on a device.
+
+Check the sensor packet decoder without an iPhone. This needs only a Swift
+toolchain, so it also runs on Linux:
+
+```sh
+swiftc -swift-version 5 ios/473FinalProject/SensorPacket.swift \
+    ios/Tests/SensorPacketChecks/main.swift -o /tmp/sensor-packet-checks
+/tmp/sensor-packet-checks
+```
+
 The backend package and tests are in `backend/app/` and `backend/tests/`.
 SQLite connections are managed by `backend/app/model.py`.
