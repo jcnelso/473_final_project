@@ -2,17 +2,37 @@ import Combine
 import CoreBluetooth
 
 private enum Board {
-    /// The service UUID is not advertised, so the board is found by this name.
-    /// CBPeripheral.name can report the GAP name ("STM32WB") instead, so only
-    /// the name in the advertisement data is compared.
-    static let advertisedName = "STMGoBlue"
+    // The service UUID is not advertised, so each board is found by its name
+    // (see Shoe.advertisedName). Both boards offer the same service.
     static let service = CBUUID(string: "00000000-cc7a-482a-984a-7f2ed5b3e58f")
     static let notifyCharacteristic = CBUUID(string: "00000001-8e22-4541-9d4c-21edae82ed19")
 }
 
-/// Finds the board, subscribes to its notifications, and publishes the latest
-/// packet. All CoreBluetooth callbacks arrive on the main queue.
-final class BLEManager: NSObject, ObservableObject {
+enum Shoe: String, CaseIterable, Identifiable {
+    case left = "Left"
+    case right = "Right"
+
+    var id: Self { self }
+
+    var advertisedName: String {
+        switch self {
+        case .left: return "STMGoBlue_Left"
+        case .right: return "STMGoBlue_Right"
+        }
+    }
+
+    init?(advertisedName: String) {
+        guard let shoe = Shoe.allCases.first(where: { $0.advertisedName == advertisedName }) else {
+            return nil
+        }
+        self = shoe
+    }
+}
+
+/// The connection state and latest data for one shoe's board. BLEManager
+/// owns one per shoe and keeps both alive, so a shoe stays connected
+/// whether or not its page is on screen.
+final class ShoeConnection: ObservableObject {
     enum Status: String {
         case starting = "Starting Bluetooth"
         case bluetoothOff = "Bluetooth is off"
@@ -25,9 +45,11 @@ final class BLEManager: NSObject, ObservableObject {
         case streaming = "Streaming"
     }
 
-    @Published private(set) var status = Status.starting
-    @Published private(set) var wantsConnection = true
-    @Published private(set) var errorMessage: String?
+    let shoe: Shoe
+
+    @Published fileprivate(set) var status = Status.starting
+    @Published fileprivate(set) var wantsConnection = true
+    @Published fileprivate(set) var errorMessage: String?
     @Published private(set) var latestPacket: SensorPacket?
     @Published private(set) var averageContactMs: Double?
     @Published private(set) var packetCount = 0
@@ -35,9 +57,9 @@ final class BLEManager: NSObject, ObservableObject {
     @Published private(set) var lastBadPacketLength: Int?
     @Published private(set) var packetsPerSecond = 0.0
 
-    private var central: CBCentralManager!
-    private var peripheral: CBPeripheral?
-    private var screenRefresh: AnyCancellable?
+    /// Set from discovery until the connection is lost or cancelled.
+    /// CoreBluetooth doesn't retain peripherals, so this keeps it alive.
+    fileprivate var peripheral: CBPeripheral?
 
     // Packets arrive at about 100 Hz. They are collected here and copied to
     // the published properties at 10 Hz so SwiftUI isn't redrawing every packet.
@@ -49,57 +71,11 @@ final class BLEManager: NSObject, ObservableObject {
     private var rateWindowStart = Date()
     private var rateWindowCount = 0
 
-    override init() {
-        super.init()
-        central = CBCentralManager(delegate: self, queue: nil)
-        screenRefresh = Timer.publish(every: 0.1, on: .main, in: .common)
-            .autoconnect()
-            .sink { [weak self] _ in self?.refreshScreen() }
+    fileprivate init(shoe: Shoe) {
+        self.shoe = shoe
     }
 
-    func connect() {
-        wantsConnection = true
-        errorMessage = nil
-        if central.state == .poweredOn && peripheral == nil {
-            startScan()
-        }
-    }
-
-    func disconnect() {
-        wantsConnection = false
-        central.stopScan()
-        if let peripheral {
-            peripheral.delegate = nil
-            central.cancelPeripheralConnection(peripheral)
-        }
-        peripheral = nil
-        if central.state == .poweredOn {
-            status = .disconnected
-        }
-    }
-
-    private func startScan() {
-        status = .scanning
-        // Filtering by service would find nothing; see Board.advertisedName.
-        central.scanForPeripherals(withServices: nil, options: nil)
-    }
-
-    private func stop(withError message: String) {
-        errorMessage = message
-        disconnect()
-    }
-
-    private func connectionLost(_ error: Error?) {
-        peripheral = nil
-        errorMessage = error?.localizedDescription
-        if wantsConnection {
-            startScan()
-        } else {
-            status = .disconnected
-        }
-    }
-
-    private func resetStream() {
+    fileprivate func resetStream() {
         receivedPacket = nil
         contactAverage = ContactTimeAverage()
         receivedCount = 0
@@ -109,7 +85,18 @@ final class BLEManager: NSObject, ObservableObject {
         rateWindowCount = 0
     }
 
-    private func refreshScreen() {
+    fileprivate func receive(_ data: Data) {
+        receivedCount += 1
+        if let packet = SensorPacket(data: data) {
+            receivedPacket = packet
+            contactAverage.add(packet)
+        } else {
+            receivedBadCount += 1
+            receivedBadLength = data.count
+        }
+    }
+
+    fileprivate func refreshScreen() {
         if packetCount != receivedCount {
             latestPacket = receivedPacket
             averageContactMs = contactAverage.averageMs
@@ -130,27 +117,115 @@ final class BLEManager: NSObject, ObservableObject {
     }
 }
 
+/// Finds both shoe boards, subscribes to their notifications, and keeps each
+/// shoe's latest data in its ShoeConnection. One scan runs while any shoe
+/// that wants a connection hasn't been found. All CoreBluetooth callbacks
+/// arrive on the main queue.
+final class BLEManager: NSObject, ObservableObject {
+    let left = ShoeConnection(shoe: .left)
+    let right = ShoeConnection(shoe: .right)
+
+    private var central: CBCentralManager!
+    private var screenRefresh: AnyCancellable?
+
+    private var shoes: [ShoeConnection] { [left, right] }
+
+    override init() {
+        super.init()
+        central = CBCentralManager(delegate: self, queue: nil)
+        screenRefresh = Timer.publish(every: 0.1, on: .main, in: .common)
+            .autoconnect()
+            .sink { [weak self] _ in
+                self?.left.refreshScreen()
+                self?.right.refreshScreen()
+            }
+    }
+
+    func connection(for shoe: Shoe) -> ShoeConnection {
+        switch shoe {
+        case .left: return left
+        case .right: return right
+        }
+    }
+
+    func connect(_ shoe: Shoe) {
+        let connection = self.connection(for: shoe)
+        connection.wantsConnection = true
+        connection.errorMessage = nil
+        updateScan()
+    }
+
+    func disconnect(_ shoe: Shoe) {
+        let connection = self.connection(for: shoe)
+        connection.wantsConnection = false
+        if let peripheral = connection.peripheral {
+            peripheral.delegate = nil
+            central.cancelPeripheralConnection(peripheral)
+        }
+        connection.peripheral = nil
+        if central.state == .poweredOn {
+            connection.status = .disconnected
+        }
+        updateScan()
+    }
+
+    /// Starts or stops the shared scan to match what the shoes need, and
+    /// marks the shoes that are waiting on it as scanning.
+    private func updateScan() {
+        guard central.state == .poweredOn else { return }
+
+        let waiting = shoes.filter { $0.wantsConnection && $0.peripheral == nil }
+        for connection in waiting {
+            connection.status = .scanning
+        }
+
+        if waiting.isEmpty {
+            if central.isScanning {
+                central.stopScan()
+            }
+        } else if !central.isScanning {
+            // Filtering by service would find nothing; see Board.
+            central.scanForPeripherals(withServices: nil, options: nil)
+        }
+    }
+
+    private func connection(for peripheral: CBPeripheral) -> ShoeConnection? {
+        shoes.first { $0.peripheral === peripheral }
+    }
+
+    private func stop(_ connection: ShoeConnection, withError message: String) {
+        connection.errorMessage = message
+        disconnect(connection.shoe)
+    }
+
+    private func connectionLost(_ connection: ShoeConnection, _ error: Error?) {
+        connection.peripheral = nil
+        connection.errorMessage = error?.localizedDescription
+        if connection.wantsConnection {
+            updateScan()
+        } else {
+            connection.status = .disconnected
+        }
+    }
+}
+
 extension BLEManager: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        // Connections don't survive leaving .poweredOn.
-        peripheral = nil
-
+        let status: ShoeConnection.Status
         switch central.state {
-        case .poweredOn:
-            if wantsConnection {
-                startScan()
-            } else {
-                status = .disconnected
-            }
-        case .poweredOff:
-            status = .bluetoothOff
-        case .unauthorized:
-            status = .unauthorized
-        case .unsupported:
-            status = .unsupported
-        default:
-            status = .starting
+        case .poweredOn: status = .disconnected
+        case .poweredOff: status = .bluetoothOff
+        case .unauthorized: status = .unauthorized
+        case .unsupported: status = .unsupported
+        default: status = .starting
         }
+
+        for connection in shoes {
+            // Connections don't survive leaving .poweredOn.
+            connection.peripheral = nil
+            connection.status = status
+        }
+        updateScan()
     }
 
     func centralManager(
@@ -159,22 +234,25 @@ extension BLEManager: CBCentralManagerDelegate {
         advertisementData: [String: Any],
         rssi RSSI: NSNumber
     ) {
-        let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String
-        guard name == Board.advertisedName else { return }
+        guard let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String,
+              let shoe = Shoe(advertisedName: name)
+        else { return }
 
-        central.stopScan()
-        status = .connecting
-        self.peripheral = peripheral // CoreBluetooth doesn't retain it.
+        let connection = self.connection(for: shoe)
+        guard connection.wantsConnection, connection.peripheral == nil else { return }
+
+        connection.status = .connecting
+        connection.peripheral = peripheral
         central.connect(peripheral, options: nil)
+        updateScan() // Stops scanning once both shoes are found.
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        status = .discovering
-        errorMessage = nil
-        resetStream()
+        guard let connection = self.connection(for: peripheral) else { return }
+        connection.status = .discovering
+        connection.errorMessage = nil
+        connection.resetStream()
         peripheral.delegate = self
-        // Everything is discovered, not just our service, so that a UUID
-        // mismatch can report what the board actually offers.
         peripheral.discoverServices(nil)
     }
 
@@ -183,8 +261,8 @@ extension BLEManager: CBCentralManagerDelegate {
         didFailToConnect peripheral: CBPeripheral,
         error: Error?
     ) {
-        guard peripheral === self.peripheral else { return }
-        connectionLost(error)
+        guard let connection = self.connection(for: peripheral) else { return }
+        connectionLost(connection, error)
     }
 
     func centralManager(
@@ -192,22 +270,23 @@ extension BLEManager: CBCentralManagerDelegate {
         didDisconnectPeripheral peripheral: CBPeripheral,
         error: Error?
     ) {
-        guard peripheral === self.peripheral else { return }
-        connectionLost(error)
+        guard let connection = self.connection(for: peripheral) else { return }
+        connectionLost(connection, error)
     }
 }
 
 extension BLEManager: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        guard let connection = self.connection(for: peripheral) else { return }
         if let error {
-            stop(withError: "Service discovery failed: \(error.localizedDescription)")
+            stop(connection, withError: "Service discovery failed: \(error.localizedDescription)")
             return
         }
 
         let services = peripheral.services ?? []
         guard let service = services.first(where: { $0.uuid == Board.service }) else {
             let found = services.map(\.uuid.uuidString).joined(separator: ", ")
-            stop(withError: "Service not found. Board offers: \(found)")
+            stop(connection, withError: "Service not found. Board offers: \(found)")
             return
         }
         peripheral.discoverCharacteristics(nil, for: service)
@@ -218,15 +297,16 @@ extension BLEManager: CBPeripheralDelegate {
         didDiscoverCharacteristicsFor service: CBService,
         error: Error?
     ) {
+        guard let connection = self.connection(for: peripheral) else { return }
         if let error {
-            stop(withError: "Characteristic discovery failed: \(error.localizedDescription)")
+            stop(connection, withError: "Characteristic discovery failed: \(error.localizedDescription)")
             return
         }
 
         let characteristics = service.characteristics ?? []
         guard let notify = characteristics.first(where: { $0.uuid == Board.notifyCharacteristic }) else {
             let found = characteristics.map(\.uuid.uuidString).joined(separator: ", ")
-            stop(withError: "Notify characteristic not found. Service offers: \(found)")
+            stop(connection, withError: "Notify characteristic not found. Service offers: \(found)")
             return
         }
         // Writes the CCCD; the board sends nothing until this happens.
@@ -238,10 +318,11 @@ extension BLEManager: CBPeripheralDelegate {
         didUpdateNotificationStateFor characteristic: CBCharacteristic,
         error: Error?
     ) {
+        guard let connection = self.connection(for: peripheral) else { return }
         if let error {
-            stop(withError: "Could not enable notifications: \(error.localizedDescription)")
+            stop(connection, withError: "Could not enable notifications: \(error.localizedDescription)")
         } else if characteristic.isNotifying {
-            status = .streaming
+            connection.status = .streaming
         }
     }
 
@@ -252,16 +333,10 @@ extension BLEManager: CBPeripheralDelegate {
     ) {
         guard error == nil,
               characteristic.uuid == Board.notifyCharacteristic,
-              let data = characteristic.value
+              let data = characteristic.value,
+              let connection = self.connection(for: peripheral)
         else { return }
 
-        receivedCount += 1
-        if let packet = SensorPacket(data: data) {
-            receivedPacket = packet
-            contactAverage.add(packet)
-        } else {
-            receivedBadCount += 1
-            receivedBadLength = data.count
-        }
+        connection.receive(data)
     }
 }

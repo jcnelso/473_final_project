@@ -1,65 +1,89 @@
 import SwiftUI
 
 struct ContentView: View {
+    // Both shoes' connections live in the manager, so switching pages only
+    // changes which one is shown.
     @StateObject private var ble = BLEManager()
+    @State private var selectedShoe = Shoe.left
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 12) {
-                    ConnectionCard(ble: ble)
-
-                    if let packet = ble.latestPacket {
-                        ForceCard(readings: packet.fsrReadings)
-                        ImuCard(readings: packet.imuReadings)
-                        GaitCard(packet: packet, averageContactMs: ble.averageContactMs)
+            ShoePage(ble: ble, connection: ble.connection(for: selectedShoe))
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    Picker("Shoe", selection: $selectedShoe) {
+                        ForEach(Shoe.allCases) { shoe in
+                            Text(shoe.rawValue).tag(shoe)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+                    .background(.bar)
                 }
-                .padding(20)
-            }
-            .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle("Home")
-            .navigationBarTitleDisplayMode(.inline)
+                .navigationTitle("\(selectedShoe.rawValue) Shoe")
+                .navigationBarTitleDisplayMode(.inline)
         }
         .tint(.indigo)
     }
 }
 
-private struct ConnectionCard: View {
-    @ObservedObject var ble: BLEManager
+private struct ShoePage: View {
+    let ble: BLEManager
+    @ObservedObject var connection: ShoeConnection
 
     var body: some View {
-        Card(title: "STMGoBlue") {
+        ScrollView {
+            VStack(spacing: 12) {
+                ConnectionCard(ble: ble, connection: connection)
+
+                if let packet = connection.latestPacket {
+                    ForceCard(readings: packet.fsrReadings)
+                    ImuCard(readings: packet.imuReadings)
+                    GaitCard(packet: packet, averageContactMs: connection.averageContactMs)
+                }
+            }
+            .padding(20)
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+    }
+}
+
+private struct ConnectionCard: View {
+    let ble: BLEManager
+    @ObservedObject var connection: ShoeConnection
+
+    var body: some View {
+        Card(title: connection.shoe.advertisedName) {
             HStack {
-                Text(ble.status.rawValue)
+                Text(connection.status.rawValue)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
 
                 Spacer()
 
-                Button(ble.wantsConnection ? "Disconnect" : "Connect") {
-                    if ble.wantsConnection {
-                        ble.disconnect()
+                Button(connection.wantsConnection ? "Disconnect" : "Connect") {
+                    if connection.wantsConnection {
+                        ble.disconnect(connection.shoe)
                     } else {
-                        ble.connect()
+                        ble.connect(connection.shoe)
                     }
                 }
                 .buttonStyle(.bordered)
             }
 
-            if ble.packetCount > 0 {
-                Reading(label: "Packets", value: "\(ble.packetCount)")
-                Reading(label: "Rate", value: "\(Int(ble.packetsPerSecond.rounded())) Hz")
+            if connection.packetCount > 0 {
+                Reading(label: "Packets", value: "\(connection.packetCount)")
+                Reading(label: "Rate", value: "\(Int(connection.packetsPerSecond.rounded())) Hz")
             }
 
-            if ble.badPacketCount > 0 {
+            if connection.badPacketCount > 0 {
                 Reading(
                     label: "Bad packets",
-                    value: "\(ble.badPacketCount) (last \(ble.lastBadPacketLength ?? 0) bytes)"
+                    value: "\(connection.badPacketCount) (last \(connection.lastBadPacketLength ?? 0) bytes)"
                 )
             }
 
-            if let errorMessage = ble.errorMessage {
+            if let errorMessage = connection.errorMessage {
                 Text(errorMessage)
                     .font(.footnote)
                     .foregroundStyle(.red)

@@ -43,8 +43,11 @@ once a backend URL is configured. For an iPhone simulator, `localhost` refers
 to the Mac running the simulator; a physical iPhone needs the Mac's reachable
 network address.
 
-The app scans for the sensor board by its advertised name, `STMGoBlue`,
-subscribes to its notifications, and shows the readings on the home screen.
+The app connects to two sensor boards at once, one per shoe, found by their
+advertised names `STMGoBlue_Left` and `STMGoBlue_Right`. Both boards offer the
+same service and characteristic UUIDs. The app subscribes to each board's
+notifications and shows one shoe at a time; the Left/Right control at the top
+switches pages without affecting either connection.
 Bluetooth does not work in the simulator, so this needs a physical iPhone.
 Select a signing team under Signing & Capabilities before running on a device.
 
