@@ -2,7 +2,7 @@ import Foundation
 
 /// One notification from the board. All fields are big-endian.
 struct SensorPacket: Equatable {
-    static let byteCount = 47
+    static let byteCount = 46
     /// Value of an FSR reading when the ADC read failed.
     static let adcReadFailed: UInt16 = 0xFFFF
 
@@ -13,8 +13,6 @@ struct SensorPacket: Equatable {
     let lastContactMs: UInt32
     /// Steps per minute; 0 means not moving.
     let cadenceSpm: UInt32
-    /// 1 while the insole is being stepped on, 0 otherwise.
-    let inContact: UInt8
 
     init?(data: Data) {
         guard data.count == Self.byteCount else { return nil }
@@ -33,31 +31,43 @@ struct SensorPacket: Equatable {
         stepCount = uint32(at: 34)
         lastContactMs = uint32(at: 38)
         cadenceSpm = uint32(at: 42)
-        inContact = bytes[46]
     }
 }
 
-/// Running mean of the board's contact times, one sample per step. A sample
-/// is taken each time inContact goes from 1 to 0 (the foot lifts off), since
-/// that is when a contact has just finished. Packets repeat the previous
-/// value in between, so averaging every packet would overweight long gaps.
+/// Running mean of the board's contact times, one sample per step.
+///
+/// The packet has no "foot down" flag, so steps are found from step_count.
+/// When step_count goes up the foot has just come down, and last_contact_ms
+/// still holds the length of the previous contact, which ended at the last
+/// lift-off. That value is sampled once per step, since packets repeat it in
+/// between and averaging every packet would overweight long gaps.
+///
+/// A sample is only taken once a previous foot-down has been seen during
+/// this connection. Otherwise the first sample could be a contact that
+/// ended before the app connected.
 struct ContactTimeAverage {
-    private var lastInContact: UInt8?
+    private var lastStepCount: UInt32?
+    private var sawFootDown = false
     private var totalMs: UInt64 = 0
     private var sampleCount: UInt64 = 0
 
-    /// Nil until the first lift-off after connecting.
+    /// Nil until the second foot-down after connecting.
     var averageMs: Double? {
         sampleCount > 0 ? Double(totalMs) / Double(sampleCount) : nil
     }
 
     mutating func add(_ packet: SensorPacket) {
-        // The first packet only sets the baseline, so a lift-off is only
-        // counted once we've seen the foot down during this connection.
-        if lastInContact == 1, packet.inContact == 0 {
+        defer { lastStepCount = packet.stepCount }
+        // The first packet only sets the baseline. A count that goes down
+        // means the board rebooted, so start over from there.
+        guard let last = lastStepCount, packet.stepCount > last else {
+            if let last = lastStepCount, packet.stepCount < last { sawFootDown = false }
+            return
+        }
+        if sawFootDown {
             totalMs += UInt64(packet.lastContactMs)
             sampleCount += 1
         }
-        lastInContact = packet.inContact
+        sawFootDown = true
     }
 }
