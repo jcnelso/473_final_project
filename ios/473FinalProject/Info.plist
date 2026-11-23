@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Xcode generates the rest of Info.plist from build settings. This file
+	     only holds keys that build settings cannot express. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- The development backend is plain HTTP on localhost or a .local
+		     host name. This allows only local-network HTTP; internet
+		     connections still require HTTPS. -->
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+</dict>
+</plist>

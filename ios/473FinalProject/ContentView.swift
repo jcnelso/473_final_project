@@ -5,6 +5,7 @@ struct ContentView: View {
     // changes which one is shown.
     @StateObject private var ble = BLEManager()
     @State private var selectedShoe = Shoe.left
+    @EnvironmentObject private var auth: AuthStore
 
     var body: some View {
         NavigationStack {
@@ -22,6 +23,13 @@ struct ContentView: View {
                 }
                 .navigationTitle("\(selectedShoe.rawValue) Shoe")
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button("Sign Out") {
+                            auth.signOut()
+                        }
+                    }
+                }
         }
         .tint(.indigo)
     }
@@ -170,4 +178,5 @@ private struct Card<Content: View>: View {
 
 #Preview {
     ContentView()
+        .environmentObject(AuthStore())
 }

@@ -85,6 +85,26 @@ switches pages without affecting either connection.
 Bluetooth does not work in the simulator, so this needs a physical iPhone.
 Select a signing team under Signing & Capabilities before running on a device.
 
+### Login
+
+The app opens on a sign-in screen that talks to the accounts API. A signed-in
+token is saved in the Keychain, so the app skips the screen on later launches
+until you sign out (toolbar button on the shoe screen).
+
+For development (Debug builds only):
+
+- The **Server URL** field on the sign-in screen sets the backend address
+  (default `http://localhost:5000`). Checking the scheme's `-APIBaseURL`
+  argument overrides it.
+
+To sign in for real, start the backend (see above). The simulator can use
+`http://localhost:5000`. A physical iPhone can't reach `localhost` on the Mac:
+run Flask with `--host 0.0.0.0` and use the Mac's local hostname, shown in
+System Settings > General > Sharing, for example
+`http://Your-MacBook.local:5000`. The phone must be on the same Wi-Fi, and it
+asks once for Local Network permission. Plain HTTP is allowed only for local
+addresses.
+
 Check the sensor packet decoder without an iPhone. This needs only a Swift
 toolchain, so it also runs on Linux:
 

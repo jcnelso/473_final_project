@@ -24,7 +24,6 @@ def create_app(test_config=None):
 
     @app.errorhandler(HTTPException)
     def _http_error(error):
-        # The iOS client expects JSON from the API, not Flask's HTML pages.
         if not request.path.startswith("/api/"):
             return error
         code = (error.name or "error").lower().replace(" ", "_")

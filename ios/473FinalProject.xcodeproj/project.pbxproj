@@ -12,6 +12,9 @@
 		A10000000000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000002 /* ContentView.swift */; };
 		A10000000000000000000003 /* BLEManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000004 /* BLEManager.swift */; };
 		A10000000000000000000004 /* SensorPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000005 /* SensorPacket.swift */; };
+		A10000000000000000000005 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000006 /* APIClient.swift */; };
+		A10000000000000000000006 /* AuthStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000007 /* AuthStore.swift */; };
+		A10000000000000000000007 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000008 /* LoginView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -21,6 +24,10 @@
 		B10000000000000000000003 /* 473FinalProject.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = 473FinalProject.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000000000000000000004 /* BLEManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLEManager.swift; sourceTree = "<group>"; };
 		B10000000000000000000005 /* SensorPacket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensorPacket.swift; sourceTree = "<group>"; };
+		B10000000000000000000006 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
+		B10000000000000000000007 /* AuthStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthStore.swift; sourceTree = "<group>"; };
+		B10000000000000000000008 /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
+		B10000000000000000000009 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -49,7 +56,11 @@
 				B10000000000000000000002 /* ContentView.swift */,
 				B10000000000000000000004 /* BLEManager.swift */,
 				B10000000000000000000005 /* SensorPacket.swift */,
+				B10000000000000000000006 /* APIClient.swift */,
+				B10000000000000000000007 /* AuthStore.swift */,
+				B10000000000000000000008 /* LoginView.swift */,
 				8452A8D330B4997C004506C2 /* Assets.xcassets */,
+				B10000000000000000000009 /* Info.plist */,
 			);
 			path = 473FinalProject;
 			sourceTree = "<group>";
@@ -134,6 +145,9 @@
 				A10000000000000000000002 /* ContentView.swift in Sources */,
 				A10000000000000000000003 /* BLEManager.swift in Sources */,
 				A10000000000000000000004 /* SensorPacket.swift in Sources */,
+				A10000000000000000000005 /* APIClient.swift in Sources */,
+				A10000000000000000000006 /* AuthStore.swift in Sources */,
+				A10000000000000000000007 /* LoginView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -170,7 +184,9 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 7HYT3BG99F;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = 473FinalProject/Info.plist;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Connects to the sensor board over Bluetooth to stream its readings.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connects to the development server on your local network to sign in.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -191,7 +207,9 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 7HYT3BG99F;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = 473FinalProject/Info.plist;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Connects to the sensor board over Bluetooth to stream its readings.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connects to the development server on your local network to sign in.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
