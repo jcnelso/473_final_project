@@ -1,3 +1,5 @@
+// xcode: set sdk=iOS
+
 import Combine
 import CoreBluetooth
 

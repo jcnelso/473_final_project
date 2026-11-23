@@ -26,19 +26,22 @@ check(bytes.count == 46, "encoder yields 46 bytes")
 let p = SensorPacket(data: Data(bytes))
 check(p != nil, "valid packet parses")
 if let p {
-    check(p.fsrReadings == fsr, "11 FSR values, big-endian")
+    let expected: [Double?] = fsr.map { $0 == 0xFFFF ? nil : Double($0) / 10 }
+    check(p.fsrReadings == expected, "11 FSR values, big-endian, in newtons")
+    check(p.fsrReadings[1] == 0.1 && p.fsrReadings[5] == 409.5, "FSR tenths of a newton divided by 10")
     check(p.imuReadings == imu, "6 IMU values, signed incl. min/max")
     check(p.stepCount == 0x01020304, "step_count byte order at offset 34")
     check(p.lastContactMs == 0xFFFFFFFF, "last_contact_ms at offset 38, full range")
     check(p.cadenceSpm == 120, "cadence_spm at offset 42")
-    check(p.fsrReadings[8] == SensorPacket.adcReadFailed, "0xFFFF is ADC failure")
+    check(p.fsrReadings[8] == nil, "0xFFFF is ADC failure")
+    check(p.fsrReadings[7] == 6553.4, "0xFFFE is a real reading")
 }
 
 // Hand-written literal bytes, not via the encoder.
 var raw = [UInt8](repeating: 0, count: 46)
 raw[0] = 0x12; raw[1] = 0x34; raw[22] = 0xFF; raw[23] = 0xFE; raw[45] = 0x2A
 let q = SensorPacket(data: Data(raw))
-check(q?.fsrReadings[0] == 0x1234, "literal bytes: first FSR")
+check(q?.fsrReadings[0] == 466.0, "literal bytes: first FSR (0x1234 = 4660 tenths)")
 check(q?.imuReadings[0] == -2, "literal bytes: negative IMU")
 check(q?.cadenceSpm == 42, "literal bytes: cadence (last byte)")
 

@@ -19,5 +19,8 @@ test = [
 [tool.setuptools.packages.find]
 include = ["app*"]
 
+[tool.setuptools.package-data]
+app = ["schema.sql"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

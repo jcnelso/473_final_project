@@ -23,7 +23,41 @@ Start the API server from the repository root:
 PYTHONPATH=backend .venv/bin/python -m flask --app app run --debug
 ```
 
+Create the database tables before first use (safe to run again; it only adds
+missing tables):
+
+```sh
+PYTHONPATH=backend .venv/bin/python -m flask --app app init-db
+```
+
 The JSON health endpoint is available at <http://127.0.0.1:5000/api/health>.
+
+### Accounts API
+
+Sign-up and login return a bearer token. Send it on later requests as
+`Authorization: Bearer <token>`. Tokens last 30 days (`SESSION_LIFETIME_DAYS` in `backend/app/auth.py`).
+Passwords are hashed with scrypt; the server stores only a hash of each token.
+
+| Method | Path | Auth | Body | Success |
+| --- | --- | --- | --- | --- |
+| POST | `/api/accounts` | — | `email`, `password`, `display_name` | 201 session |
+| POST | `/api/sessions` | — | `email`, `password` | 201 session |
+| GET | `/api/accounts/me` | token | — | 200 `{user}` |
+| PATCH | `/api/accounts/me` | token | `display_name?`, `email?`, `current_password` (needed to change email) | 200 `{user}` |
+| PUT | `/api/accounts/me/password` | token | `current_password`, `new_password` | 204; signs out other devices |
+| DELETE | `/api/accounts/me` | token | `password` | 204 |
+| DELETE | `/api/sessions/current` | token | — | 204 (log out) |
+| DELETE | `/api/sessions` | token | — | 204 (log out everywhere) |
+
+A session response is
+`{"user": {...}, "token": "...", "expires_at": "2026-12-23T16:00:00Z"}`, and a
+user is `{"id", "email", "display_name", "created_at", "updated_at"}` with UTC
+ISO 8601 timestamps. Passwords must be 8–256 characters; display names are
+required, 1–100 characters. In a PATCH, a missing or `null` field is left as it is. Errors are
+`{"error": "<code>", "message": "<text>"}`; codes include `invalid_email`,
+`weak_password`, `email_taken` (409), `invalid_credentials` (401, wrong email
+or password), `unauthorized` (401, missing or expired token), and
+`incorrect_password` (403).
 
 Run the backend tests:
 

@@ -94,15 +94,14 @@ private struct ConnectionCard: View {
 }
 
 private struct ForceCard: View {
-    let readings: [UInt16]
+    let readings: [Double?]
 
     var body: some View {
-        Card(title: "Force sensors") {
+        Card(title: "Force sensors (N)") {
             ForEach(readings.indices, id: \.self) { index in
-                let reading = readings[index]
                 Reading(
                     label: "FSR \(index)",
-                    value: reading == SensorPacket.adcReadFailed ? "ADC failed" : "\(reading)"
+                    value: readings[index].map { String(format: "%.1f N", $0) } ?? "ADC failed"
                 )
             }
         }

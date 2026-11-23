@@ -3,10 +3,12 @@ import Foundation
 /// One notification from the board. All fields are big-endian.
 struct SensorPacket: Equatable {
     static let byteCount = 46
-    /// Value of an FSR reading when the ADC read failed.
+    /// Raw value of an FSR reading when the ADC read failed.
     static let adcReadFailed: UInt16 = 0xFFFF
 
-    let fsrReadings: [UInt16]
+    /// FSR force in newtons; nil when the ADC read failed. The board sends
+    /// tenths of a newton to avoid floating point on the chip.
+    let fsrReadings: [Double?]
     /// Raw BMI270 counts.
     let imuReadings: [Int16]
     let stepCount: UInt32
@@ -26,7 +28,10 @@ struct SensorPacket: Equatable {
             UInt32(uint16(at: offset)) << 16 | UInt32(uint16(at: offset + 2))
         }
 
-        fsrReadings = (0..<11).map { uint16(at: $0 * 2) }
+        fsrReadings = (0..<11).map {
+            let raw = uint16(at: $0 * 2)
+            return raw == Self.adcReadFailed ? nil : Double(raw) / 10
+        }
         imuReadings = (0..<6).map { Int16(bitPattern: uint16(at: 22 + $0 * 2)) }
         stepCount = uint32(at: 34)
         lastContactMs = uint32(at: 38)
