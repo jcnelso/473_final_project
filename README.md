@@ -30,7 +30,6 @@ missing tables):
 PYTHONPATH=backend .venv/bin/python -m flask --app app init-db
 ```
 
-The JSON health endpoint is available at <http://127.0.0.1:5000/api/health>.
 
 ### Accounts API
 
@@ -98,12 +97,38 @@ For development (Debug builds only):
   argument overrides it.
 
 To sign in for real, start the backend (see above). The simulator can use
-`http://localhost:5000`. A physical iPhone can't reach `localhost` on the Mac:
-run Flask with `--host 0.0.0.0` and use the Mac's local hostname, shown in
-System Settings > General > Sharing, for example
-`http://Your-MacBook.local:5000`. The phone must be on the same Wi-Fi, and it
-asks once for Local Network permission. Plain HTTP is allowed only for local
-addresses.
+`http://localhost:5000`.
+
+A physical iPhone can't reach `localhost` on the Mac. To use one:
+
+1. Start Flask so it listens on the network, not just on the Mac:
+
+   ```sh
+   PYTHONPATH=backend .venv/bin/python -m flask --app app run --debug --host 0.0.0.0 --port 5000
+   ```
+
+   If the macOS firewall asks whether Python may accept incoming
+   connections, allow it.
+
+2. Find the Mac's IP address on the line Flask prints at startup, for example
+   `Running on http://192.168.1.23:5000` (the line that isn't `127.0.0.1`).
+3. In the app's **Server URL** field, enter that address, for example
+   `http://192.168.1.23:5000`.
+4. Connect the phone to the same Wi-Fi network as the Mac. The first time,
+   the app asks for Local Network permission; allow it.
+
+To check that the phone can reach the server, open
+`http://<mac-ip>:5000/api/health` in Safari on the phone; it should show
+`{"status": "ok"}`.
+
+Use the IP address rather than the Mac's `.local` hostname. On some
+networks Bonjour doesn't resolve `.local` names, so requests fail even
+though the server is reachable by IP. The IP can change when the Mac
+reconnects to Wi-Fi, so if sign-in stops working, check the address Flask
+prints and update the Server URL. Networks that block traffic between devices,
+such as some campus Wi-Fi, won't work at all; use a phone hotspot instead.
+
+Plain HTTP is allowed only for local addresses.
 
 Check the sensor packet decoder without an iPhone. This needs only a Swift
 toolchain, so it also runs on Linux:
