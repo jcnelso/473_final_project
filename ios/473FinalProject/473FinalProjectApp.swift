@@ -20,8 +20,10 @@ struct RootView: View {
                 ProgressView("Signing in…")
             case .signedOut:
                 LoginView()
-            case .signedIn:
-                ContentView()
+            case .signedIn(let user):
+                ContentView(user: user)
+                    // A different account gets its own history and recorder.
+                    .id(user.id)
             }
         }
         .environmentObject(auth)

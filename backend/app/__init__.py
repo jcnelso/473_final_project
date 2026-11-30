@@ -5,6 +5,8 @@ from werkzeug.exceptions import HTTPException
 
 from app.accounts import accounts
 from app.api import api
+from app.errors import ApiError, handle_api_error
+from app.workouts import workouts
 from app import model
 
 
@@ -12,6 +14,8 @@ def create_app(test_config=None):
     app = Flask(__name__, instance_relative_config=True, static_folder=None)
     app.config.from_mapping(
         DATABASE=str(Path(app.instance_path) / "app.sqlite"),
+        # A long run's steps and route come to a few MB of JSON.
+        MAX_CONTENT_LENGTH=32 * 1024 * 1024,
     )
 
     if test_config is not None:
@@ -21,6 +25,8 @@ def create_app(test_config=None):
     model.init_app(app)
     app.register_blueprint(api)
     app.register_blueprint(accounts)
+    app.register_blueprint(workouts)
+    app.register_error_handler(ApiError, handle_api_error)
 
     @app.errorhandler(HTTPException)
     def _http_error(error):

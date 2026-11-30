@@ -38,15 +38,6 @@ def _body():
     return data
 
 
-@accounts.errorhandler(AuthError)
-def _auth_error(error):
-    response = jsonify(error=error.code, message=error.message)
-    response.status_code = error.status
-    if error.status == 401:
-        response.headers["WWW-Authenticate"] = "Bearer"
-    return response
-
-
 # --- Account ------------------------------------------------------------------
 
 

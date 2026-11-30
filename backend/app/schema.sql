@@ -1,4 +1,4 @@
--- Account and authentication schema.
+-- Accounts, sessions, and workouts.
 -- Safe to run repeatedly: tables and indexes are only created if missing.
 -- Timestamps are UTC, stored as ISO-8601 text ('YYYY-MM-DD HH:MM:SS').
 
@@ -38,3 +38,54 @@ WHEN NEW.updated_at = OLD.updated_at
 BEGIN
     UPDATE users SET updated_at = CURRENT_TIMESTAMP WHERE id = NEW.id;
 END;
+
+-- One row per recorded run. Summary columns serve the history list; the
+-- rest of the summary is the `analysis` JSON from app/analysis.py.
+CREATE TABLE IF NOT EXISTS workouts (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id           INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    -- Chosen by the phone, so a retried upload doesn't create a duplicate.
+    client_id         TEXT    NOT NULL CHECK (length(client_id) BETWEEN 1 AND 64),
+    started_at        TEXT    NOT NULL,
+    ended_at          TEXT    NOT NULL,
+    moving_seconds    REAL    NOT NULL CHECK (moving_seconds >= 0),
+    distance_m        REAL    NOT NULL CHECK (distance_m >= 0),
+    step_count        INTEGER NOT NULL CHECK (step_count >= 0),
+    cadence_spm       REAL,
+    -- Mean impact peak in g. Used to build later runs' baselines; never sent
+    -- to the app, which shows impact only relative to the baseline.
+    impact_g          REAL,
+    baseline_impact_g REAL,
+    analysis          TEXT    NOT NULL,
+    created_at        TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (user_id, client_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_workouts_user_started ON workouts (user_id, started_at);
+
+-- GPS fixes in order. A new segment starts after each pause, and the map and
+-- distance don't join the gap.
+CREATE TABLE IF NOT EXISTS workout_route_points (
+    workout_id INTEGER NOT NULL REFERENCES workouts (id) ON DELETE CASCADE,
+    seq        INTEGER NOT NULL,
+    segment    INTEGER NOT NULL,
+    t          REAL    NOT NULL,
+    lat        REAL    NOT NULL,
+    lon        REAL    NOT NULL,
+    PRIMARY KEY (workout_id, seq)
+) WITHOUT ROWID;
+
+-- One row per foot-down. See app/analysis.py for the fields.
+CREATE TABLE IF NOT EXISTS workout_steps (
+    workout_id       INTEGER NOT NULL REFERENCES workouts (id) ON DELETE CASCADE,
+    seq              INTEGER NOT NULL,
+    foot             TEXT    NOT NULL CHECK (foot IN ('left', 'right')),
+    t                REAL    NOT NULL,
+    strike_angle_deg REAL,
+    impact_g         REAL,
+    swing_speed_dps  REAL,
+    contact_ms       REAL,
+    stride_length_cm REAL,
+    cadence_spm      REAL,
+    PRIMARY KEY (workout_id, seq)
+) WITHOUT ROWID;

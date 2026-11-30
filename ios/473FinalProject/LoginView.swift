@@ -135,6 +135,12 @@ private struct DevelopmentSection: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .font(.footnote.monospaced())
+            if baseURL != AppConfig.defaultBaseURL {
+                Button("Reset to \(AppConfig.defaultBaseURL)") {
+                    baseURL = AppConfig.defaultBaseURL
+                }
+                .font(.footnote)
+            }
         } header: {
             Text("Development")
         } footer: {

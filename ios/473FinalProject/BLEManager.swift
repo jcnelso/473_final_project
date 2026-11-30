@@ -47,7 +47,17 @@ final class ShoeConnection: ObservableObject {
         case streaming = "Streaming"
     }
 
+    /// What a workout recorder sees of the stream, at the full packet rate.
+    enum StreamEvent {
+        case packet(SensorPacket)
+        /// A new connection started; anything in progress is stale.
+        case restarted
+    }
+
     let shoe: Shoe
+
+    /// Called on the main queue for every good packet. Set by WorkoutRecorder.
+    var streamHandler: ((StreamEvent) -> Void)?
 
     @Published fileprivate(set) var status = Status.starting
     @Published fileprivate(set) var wantsConnection = true
@@ -85,6 +95,7 @@ final class ShoeConnection: ObservableObject {
         receivedBadLength = nil
         rateWindowStart = Date()
         rateWindowCount = 0
+        streamHandler?(.restarted)
     }
 
     fileprivate func receive(_ data: Data) {
@@ -92,6 +103,7 @@ final class ShoeConnection: ObservableObject {
         if let packet = SensorPacket(data: data) {
             receivedPacket = packet
             contactAverage.add(packet)
+            streamHandler?(.packet(packet))
         } else {
             receivedBadCount += 1
             receivedBadLength = data.count
@@ -209,6 +221,16 @@ final class BLEManager: NSObject, ObservableObject {
             connection.status = .disconnected
         }
     }
+
+    /// After a link drops, asks to connect to the same board again. Unlike a
+    /// scan, a pending connection works with the app in the background
+    /// (the scan can't, since the board doesn't advertise its service), so a
+    /// run keeps recording when a shoe briefly goes out of range.
+    private func reconnect(_ connection: ShoeConnection, _ peripheral: CBPeripheral, _ error: Error?) {
+        connection.errorMessage = error?.localizedDescription
+        connection.status = .connecting
+        central.connect(peripheral, options: nil)
+    }
 }
 
 extension BLEManager: CBCentralManagerDelegate {
@@ -273,7 +295,11 @@ extension BLEManager: CBCentralManagerDelegate {
         error: Error?
     ) {
         guard let connection = self.connection(for: peripheral) else { return }
-        connectionLost(connection, error)
+        if connection.wantsConnection {
+            reconnect(connection, peripheral, error)
+        } else {
+            connectionLost(connection, error)
+        }
     }
 }
 

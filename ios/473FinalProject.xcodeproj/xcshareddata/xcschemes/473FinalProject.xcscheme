@@ -52,7 +52,7 @@
       </BuildableProductRunnable>
       <CommandLineArguments>
          <CommandLineArgument
-            argument = "-APIBaseURL http://localhost:5000"
+            argument = "-ServerURL http://localhost:5000"
             isEnabled = "NO">
          </CommandLineArgument>
       </CommandLineArguments>

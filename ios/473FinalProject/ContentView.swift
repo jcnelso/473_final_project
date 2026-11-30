@@ -1,11 +1,51 @@
 import SwiftUI
 
+/// The signed-in app: Record Workout, History, and Live View tabs. The
+/// Bluetooth connections and the recorder live here, so they keep running
+/// whichever tab is showing.
 struct ContentView: View {
+    @StateObject private var ble = BLEManager()
+    @StateObject private var recorder = WorkoutRecorder()
+    @StateObject private var store: WorkoutStore
+
+    init(user: AccountUser) {
+        _store = StateObject(wrappedValue: WorkoutStore(userId: user.id))
+    }
+
+    var body: some View {
+        TabView {
+            RecordView(ble: ble, recorder: recorder, store: store)
+                .tabItem { Label("Record Workout", systemImage: "figure.run") }
+            HistoryView(store: store, canSignOut: !recorder.isActive)
+                .tabItem { Label("History", systemImage: "list.bullet") }
+            LiveView(ble: ble, canSignOut: !recorder.isActive)
+                .tabItem { Label("Live View", systemImage: "waveform.path.ecg") }
+        }
+        .tint(.indigo)
+        .onAppear { recorder.attach(ble) }
+    }
+}
+
+/// Signing out mid-run would lose the run, so it's disabled while recording.
+struct SignOutButton: View {
+    let enabled: Bool
+    @EnvironmentObject private var auth: AuthStore
+
+    var body: some View {
+        Button("Sign Out") {
+            auth.signOut()
+        }
+        .disabled(!enabled)
+    }
+}
+
+/// Raw readings from one shoe at a time.
+private struct LiveView: View {
     // Both shoes' connections live in the manager, so switching pages only
     // changes which one is shown.
-    @StateObject private var ble = BLEManager()
+    let ble: BLEManager
+    let canSignOut: Bool
     @State private var selectedShoe = Shoe.left
-    @EnvironmentObject private var auth: AuthStore
 
     var body: some View {
         NavigationStack {
@@ -25,13 +65,10 @@ struct ContentView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .navigationBarTrailing) {
-                        Button("Sign Out") {
-                            auth.signOut()
-                        }
+                        SignOutButton(enabled: canSignOut)
                     }
                 }
         }
-        .tint(.indigo)
     }
 }
 
@@ -46,7 +83,7 @@ private struct ShoePage: View {
 
                 if let packet = connection.latestPacket {
                     ForceCard(readings: packet.fsrReadings)
-                    ImuCard(readings: packet.imuReadings)
+                    StrideSensorCard(packet: packet)
                     GaitCard(packet: packet, averageContactMs: connection.averageContactMs)
                 }
             }
@@ -116,14 +153,20 @@ private struct ForceCard: View {
     }
 }
 
-private struct ImuCard: View {
-    let readings: [Int16]
+/// The IMU's per-stride values as the board sends them. This tab is for
+/// checking the hardware; the workout summary reports these only as
+/// patterns and changes from baseline.
+private struct StrideSensorCard: View {
+    let packet: SensorPacket
 
     var body: some View {
-        Card(title: "IMU (raw counts)") {
-            ForEach(readings.indices, id: \.self) { index in
-                Reading(label: "IMU \(index)", value: "\(readings[index])")
-            }
+        Card(title: "IMU (raw)") {
+            Reading(label: "Stride length", value: "\(packet.strideLengthCm) cm")
+            Reading(label: "Total distance", value: String(format: "%.1f m", Double(packet.totalDistanceDm) / 10))
+            Reading(label: "Mounting tilt", value: String(format: "%.1f°", packet.mountingTiltDeg))
+            Reading(label: "Impact peak", value: String(format: "%.2f g", packet.impactPeakG))
+            Reading(label: "Swing speed", value: "\(packet.swingSpeedDps) °/s")
+            Reading(label: "Strike angle", value: String(format: "%.1f°", packet.strikeAngleDeg))
         }
     }
 }
@@ -139,12 +182,12 @@ private struct GaitCard: View {
                 label: "Average contact time",
                 value: averageContactMs.map { "\(Int($0.rounded())) ms" } ?? "--"
             )
-            Reading(label: "Cadence", value: "\(packet.cadenceSpm) spm")
+            Reading(label: "Cadence (this foot)", value: "\(packet.cadenceSpm) spm")
         }
     }
 }
 
-private struct Reading: View {
+struct Reading: View {
     let label: String
     let value: String
 
@@ -160,7 +203,7 @@ private struct Reading: View {
     }
 }
 
-private struct Card<Content: View>: View {
+struct Card<Content: View>: View {
     let title: String
     @ViewBuilder let content: () -> Content
 
@@ -177,6 +220,6 @@ private struct Card<Content: View>: View {
 }
 
 #Preview {
-    ContentView()
+    ContentView(user: AccountUser(id: 0, email: "preview@example.com", displayName: "Preview", createdAt: .now, updatedAt: .now))
         .environmentObject(AuthStore())
 }

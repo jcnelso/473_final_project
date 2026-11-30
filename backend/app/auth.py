@@ -12,6 +12,7 @@ from functools import wraps
 from flask import g, request
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from app.errors import ApiError
 from app.model import get_db
 
 PASSWORD_MIN_LENGTH = 8
@@ -21,14 +22,8 @@ DISPLAY_NAME_MAX_LENGTH = 100
 SESSION_LIFETIME_DAYS = 30
 
 
-class AuthError(Exception):
-    """A request the account rules reject. Carries the HTTP status to send."""
-
-    def __init__(self, status, code, message):
-        super().__init__(message)
-        self.status = status
-        self.code = code
-        self.message = message
+class AuthError(ApiError):
+    """A request the account rules reject."""
 
 
 # --- Validation ---------------------------------------------------------------
