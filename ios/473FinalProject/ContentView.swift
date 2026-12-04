@@ -82,7 +82,7 @@ private struct ShoePage: View {
                 ConnectionCard(ble: ble, connection: connection)
 
                 if let packet = connection.latestPacket {
-                    ForceCard(readings: packet.fsrReadings)
+                    PressureMapCard(readings: packet.fsrReadings, shoe: connection.shoe)
                     StrideSensorCard(packet: packet)
                     GaitCard(packet: packet, averageContactMs: connection.averageContactMs)
                 }
@@ -133,21 +133,6 @@ private struct ConnectionCard: View {
                     .font(.footnote)
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-}
-
-private struct ForceCard: View {
-    let readings: [Double?]
-
-    var body: some View {
-        Card(title: "Force sensors (N)") {
-            ForEach(readings.indices, id: \.self) { index in
-                Reading(
-                    label: "FSR \(index)",
-                    value: readings[index].map { String(format: "%.1f N", $0) } ?? "ADC failed"
-                )
             }
         }
     }
