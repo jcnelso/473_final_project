@@ -30,17 +30,17 @@ enum FootLayout {
     /// Indexed like SensorPacket.fsrReadings: sensor N on the insole is
     /// FSR N-1 in the packet.
     static let sites: [FSRSite] = [
-        FSRSite(name: "Big toe", x: 0.80, y: 0.09, diameterMm: 14.3),
-        FSRSite(name: "Middle toes", x: 0.52, y: 0.12, diameterMm: 14.3),
-        FSRSite(name: "Outside toes", x: 0.28, y: 0.20, diameterMm: 14.3),
-        FSRSite(name: "1st metatarsal", x: 0.80, y: 0.30, diameterMm: 23),
-        FSRSite(name: "2nd/3rd metatarsal", x: 0.55, y: 0.32, diameterMm: 23),
-        FSRSite(name: "4th/5th metatarsal", x: 0.28, y: 0.38, diameterMm: 23),
-        FSRSite(name: "Medial midfoot", x: 0.68, y: 0.56, diameterMm: 14.3),
-        FSRSite(name: "Lateral midfoot", x: 0.30, y: 0.58, diameterMm: 14.3),
-        FSRSite(name: "Anterior medial heel", x: 0.64, y: 0.78, diameterMm: 23),
-        FSRSite(name: "Anterior lateral heel", x: 0.36, y: 0.78, diameterMm: 23),
         FSRSite(name: "Posterior heel", x: 0.50, y: 0.91, diameterMm: 23),
+        FSRSite(name: "Anterior lateral heel", x: 0.36, y: 0.78, diameterMm: 23),
+        FSRSite(name: "Anterior medial heel", x: 0.64, y: 0.78, diameterMm: 23),
+        FSRSite(name: "Lateral midfoot", x: 0.30, y: 0.58, diameterMm: 14.3),
+        FSRSite(name: "Medial midfoot", x: 0.68, y: 0.56, diameterMm: 14.3),
+        FSRSite(name: "4th/5th metatarsal", x: 0.28, y: 0.38, diameterMm: 23),
+        FSRSite(name: "2nd/3rd metatarsal", x: 0.55, y: 0.32, diameterMm: 23),
+        FSRSite(name: "1st metatarsal", x: 0.80, y: 0.30, diameterMm: 23),
+        FSRSite(name: "Toes 4–5", x: 0.28, y: 0.20, diameterMm: 14.3),
+        FSRSite(name: "Hallux", x: 0.80, y: 0.09, diameterMm: 14.3),
+        FSRSite(name: "Toes 2–3", x: 0.52, y: 0.12, diameterMm: 14.3),
     ]
 
     /// Left insole outline, same coordinates as the sites, clockwise from
@@ -277,12 +277,12 @@ struct PressureMapCard: View {
 #Preview {
     // Sample pressures in N/in², sensor 1 first, converted to the newtons
     // the board would send.
-    let pressures: [Double] = [300, 180, 120, 350, 400, 250, 100, 150, 220, 200, 280]
+    let pressures: [Double] = [280, 200, 220, 150, 100, 250, 400, 350, 120, 300, 180]
     let forces: [Double?] = zip(pressures, FootLayout.sites).map { $0 * $1.areaIn2 }
     return ScrollView {
         HStack(alignment: .top, spacing: 12) {
             PressureMapCard(readings: forces, shoe: .left)
-            PressureMapCard(readings: forces.enumerated().map { $0.offset == 7 ? nil : $0.element }, shoe: .right)
+            PressureMapCard(readings: forces.enumerated().map { $0.offset == 3 ? nil : $0.element }, shoe: .right)
         }
         .padding()
     }
