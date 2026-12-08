@@ -117,10 +117,8 @@ device, and run the `473FinalProject` target. SwiftUI source is in
 `ios/473FinalProject/`.
 
 The app is a native iOS frontend; it no longer uses the Flask server to render
-web pages. The Flask backend remains an API, and the iOS app can connect to it
-once a backend URL is configured. For an iPhone simulator, `localhost` refers
-to the Mac running the simulator; a physical iPhone needs the Mac's reachable
-network address.
+web pages. The Flask backend remains an API, which the app reaches at
+`https://18-189-147-153.sslip.io` (see Login below).
 
 The app connects to two sensor boards at once, one per shoe, found by their
 advertised names `STMGoBlue_Left` and `STMGoBlue_Right`. Both boards offer the
@@ -139,8 +137,8 @@ The app has three tabs:
   counted.
 - **History** lists past runs. A run shows its route, totals, form averages,
   left vs right, and suggestions. A finished run is saved on the phone first
-  and uploaded when the server is reachable, so a run recorded away from the
-  Mac's Wi-Fi uploads later (pull to refresh).
+  and uploaded when the server is reachable, so a run recorded without a
+  connection uploads later (pull to refresh).
 - **Live View** shows both shoes side by side: battery and connection,
   pressure maps, stride and foot motion, and gait.
 
@@ -175,45 +173,22 @@ token is saved in the Keychain, so the app skips the screen on later launches
 until you sign out (toolbar button on History and Live View; disabled
 while recording).
 
-For development (Debug builds only):
+The app always uses the backend on AWS Lightsail, at
+`https://18-189-147-153.sslip.io`. There is no setting for it in the app; the
+address is `AppConfig.apiBaseURL` in `ios/473FinalProject/APIClient.swift`.
+sslip.io turns the server's static IP (18.189.147.153) into a host name, so
+the server can have an HTTPS certificate. iOS refuses plain HTTP to internet
+addresses.
 
-- The **Server URL** field on the sign-in screen sets the backend address
-  (default `http://localhost:5000`). Checking the scheme's `-ServerURL`
-  argument overrides it.
-
-To sign in for real, start the backend (see above). The simulator can use
-`http://localhost:5000`.
-
-A physical iPhone can't reach `localhost` on the Mac. To use one:
-
-1. Start Flask so it listens on the network, not just on the Mac:
-
-   ```sh
-   PYTHONPATH=backend .venv/bin/python -m flask --app app run --debug --host 0.0.0.0 --port 5000
-   ```
-
-   If the macOS firewall asks whether Python may accept incoming
-   connections, allow it.
-
-2. Find the Mac's IP address on the line Flask prints at startup, for example
-   `Running on http://192.168.1.23:5000` (the line that isn't `127.0.0.1`).
-3. In the app's **Server URL** field, enter that address, for example
-   `http://192.168.1.23:5000`.
-4. Connect the phone to the same Wi-Fi network as the Mac. The first time,
-   the app asks for Local Network permission; allow it.
-
-To check that the phone can reach the server, open
-`http://<mac-ip>:5000/api/health` in Safari on the phone; it should show
+To check that the server is up, open
+`https://18-189-147-153.sslip.io/api/health`; it should show
 `{"status": "ok"}`.
 
-Use the IP address rather than the Mac's `.local` hostname. On some
-networks Bonjour doesn't resolve `.local` names, so requests fail even
-though the server is reachable by IP. The IP can change when the Mac
-reconnects to Wi-Fi, so if sign-in stops working, check the address Flask
-prints and update the Server URL. Networks that block traffic between devices,
-such as some campus Wi-Fi, won't work at all; use a phone hotspot instead.
-
-Plain HTTP is allowed only for local addresses.
+To develop against a backend on your Mac instead, change
+`AppConfig.apiBaseURL` to `http://localhost:5000` (simulator) or
+`http://<mac-ip>:5000` (iPhone on the same Wi-Fi, with Flask started with
+`--host 0.0.0.0`). Plain HTTP is allowed only for local addresses. Change it
+back before committing.
 
 Check the sensor packet decoder and step tracker without an iPhone. This needs only a Swift
 toolchain, so it also runs on Linux:

@@ -1,24 +1,10 @@
 import Foundation
 
-/// Settings read at request time, so a change on the login screen's
-/// Development section or a scheme launch argument takes effect right away.
-///
-/// UserDefaults also reads launch arguments: `-ServerURL http://host:5000`
-/// in the scheme's Arguments tab overrides the saved value.
 enum AppConfig {
-    static let defaultBaseURL = "http://localhost:5000"
-    /// Renamed from "APIBaseURL" so a `.local` address saved by older builds
-    /// is dropped and the default applies again.
-    static let baseURLKey = "ServerURL"
-
-    static var apiBaseURL: URL {
-        let saved = UserDefaults.standard.string(forKey: baseURLKey)?
-            .trimmingCharacters(in: .whitespaces)
-        if let saved, !saved.isEmpty, let url = URL(string: saved), url.scheme != nil {
-            return url
-        }
-        return URL(string: defaultBaseURL)!
-    }
+    /// The backend on AWS Lightsail (static IP 18.189.147.153). sslip.io maps
+    /// the name to that IP, which lets the server have an HTTPS certificate.
+    /// To use a local server while developing, change this line.
+    static let apiBaseURL = URL(string: "https://18-189-147-153.sslip.io")!
 }
 
 struct AccountUser: Codable, Equatable {

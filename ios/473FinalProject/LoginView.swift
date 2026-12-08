@@ -89,10 +89,6 @@ struct LoginView: View {
                     }
                     .disabled(!canSubmit)
                 }
-
-                #if DEBUG
-                DevelopmentSection()
-                #endif
             }
             .navigationTitle(mode == .signIn ? "Sign In" : "Create Account")
             .onChange(of: mode) { _ in errorMessage = nil }
@@ -122,36 +118,6 @@ struct LoginView: View {
         }
     }
 }
-
-#if DEBUG
-/// Only in Debug builds: pick the backend.
-private struct DevelopmentSection: View {
-    @AppStorage(AppConfig.baseURLKey) private var baseURL = AppConfig.defaultBaseURL
-
-    var body: some View {
-        Section {
-            TextField("Server URL", text: $baseURL)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .font(.footnote.monospaced())
-            if baseURL != AppConfig.defaultBaseURL {
-                Button("Reset to \(AppConfig.defaultBaseURL)") {
-                    baseURL = AppConfig.defaultBaseURL
-                }
-                .font(.footnote)
-            }
-        } header: {
-            Text("Development")
-        } footer: {
-            Text(
-                "Sign In and Create Account send requests to this server. "
-                    + "Hidden in Release builds."
-            )
-        }
-    }
-}
-#endif
 
 #Preview {
     LoginView()
