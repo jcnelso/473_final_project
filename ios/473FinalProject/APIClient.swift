@@ -39,8 +39,9 @@ struct AuthSession: Codable, Equatable {
 enum APIError: LocalizedError {
     /// The backend's JSON error: {"error": code, "message": text}.
     case server(status: Int, code: String, message: String)
-    /// A response that was not the expected JSON.
-    case badResponse(status: Int)
+    /// A response that was not the expected JSON. `detail` says what the
+    /// decoder couldn't read, when that's known.
+    case badResponse(status: Int, detail: String? = nil)
     case unreachable(URL)
 
     var isUnauthorized: Bool {
@@ -52,8 +53,9 @@ enum APIError: LocalizedError {
         switch self {
         case .server(_, _, let message):
             return message
-        case .badResponse(let status):
-            return "The server sent an unexpected response (HTTP \(status))."
+        case .badResponse(let status, let detail):
+            let base = "The server sent an unexpected response (HTTP \(status))."
+            return detail.map { "\(base) \($0)" } ?? base
         case .unreachable(let url):
             return "Couldn't reach the server at \(url.absoluteString)."
         }
@@ -146,8 +148,28 @@ struct APIClient {
         let (data, status) = try await data(method, path, body: body, token: token, timeout: timeout)
         do {
             return try Self.decoder.decode(Response.self, from: data)
+        } catch let error as DecodingError {
+            throw APIError.badResponse(status: status, detail: Self.describe(error))
         } catch {
-            throw APIError.badResponse(status: status)
+            throw APIError.badResponse(status: status, detail: error.localizedDescription)
+        }
+    }
+
+    /// Which field couldn't be decoded and why, e.g.
+    /// "workout.analysis.feet: Expected Dictionary but found an array."
+    private static func describe(_ error: DecodingError) -> String {
+        func path(_ codingPath: [CodingKey]) -> String {
+            let keys = codingPath.map { $0.intValue.map { "[\($0)]" } ?? $0.stringValue }
+            return keys.isEmpty ? "(top level)" : keys.joined(separator: ".")
+        }
+        switch error {
+        case .keyNotFound(let key, let context):
+            return "\(path(context.codingPath + [key])): missing."
+        case .typeMismatch(_, let context), .valueNotFound(_, let context),
+             .dataCorrupted(let context):
+            return "\(path(context.codingPath)): \(context.debugDescription)"
+        @unknown default:
+            return String(describing: error)
         }
     }
 
