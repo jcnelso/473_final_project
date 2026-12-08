@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Past runs, newest first, plus any still waiting to upload.
+/// Past runs and walks, newest first, plus any still waiting to upload.
 struct HistoryView: View {
     @ObservedObject var store: WorkoutStore
     let canSignOut: Bool
@@ -23,6 +23,7 @@ struct HistoryView: View {
                     Section {
                         ForEach(store.pending) { workout in
                             WorkoutRow(
+                                activity: workout.activity,
                                 date: workout.startedAt,
                                 distanceM: workout.distanceM,
                                 movingSeconds: workout.movingSeconds,
@@ -35,7 +36,7 @@ struct HistoryView: View {
                     } header: {
                         Text("Waiting to upload")
                     } footer: {
-                        Text("These runs are saved on this phone. Pull to refresh once the server is reachable.")
+                        Text("These workouts are saved on this phone. Pull to refresh once the server is reachable.")
                     }
                 }
 
@@ -45,6 +46,7 @@ struct HistoryView: View {
                             WorkoutLoader(store: store, summary: workout)
                         } label: {
                             WorkoutRow(
+                                activity: workout.activity,
                                 date: workout.startedAt,
                                 distanceM: workout.distanceM,
                                 movingSeconds: workout.movingSeconds,
@@ -62,7 +64,7 @@ struct HistoryView: View {
                     }
                 } footer: {
                     if store.workouts.isEmpty && store.pending.isEmpty && !store.isLoading {
-                        Text("No runs yet. Record one from the Record Workout tab.")
+                        Text("No workouts yet. Record one from the Record Workout tab.")
                     }
                 }
             }
@@ -90,11 +92,11 @@ struct HistoryView: View {
                 SummaryHelpView()
             }
             .confirmationDialog(
-                "Discard this run? It hasn't been uploaded, so it can't be recovered.",
+                "Discard this \(discarding?.activity.noun ?? "workout")? It hasn't been uploaded, so it can't be recovered.",
                 isPresented: Binding(get: { discarding != nil }, set: { if !$0 { discarding = nil } }),
                 titleVisibility: .visible
             ) {
-                Button("Discard Run", role: .destructive) {
+                Button("Discard", role: .destructive) {
                     if let discarding { store.discardPending(discarding) }
                 }
             }
@@ -103,6 +105,7 @@ struct HistoryView: View {
 }
 
 private struct WorkoutRow: View {
+    let activity: WorkoutActivity
     let date: Date
     let distanceM: Double
     let movingSeconds: Double
@@ -110,8 +113,14 @@ private struct WorkoutRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(date, format: .dateTime.weekday(.wide).month().day().hour().minute())
-                .font(.headline)
+            Label {
+                Text(date, format: .dateTime.weekday(.wide).month().day().hour().minute())
+            } icon: {
+                Image(systemName: activity.systemImage)
+                    .foregroundStyle(.tint)
+                    .accessibilityLabel(activity.label)
+            }
+            .font(.headline)
             HStack(spacing: 16) {
                 Text(RunFormat.distance(distanceM))
                 Text(RunFormat.duration(movingSeconds))
@@ -162,7 +171,7 @@ private struct WorkoutLoader: View {
     }
 }
 
-/// One run: map, totals, form averages, left/right comparison, suggestions.
+/// One run or walk: map, totals, form averages, left/right comparison, suggestions.
 struct WorkoutDetailView: View {
     let workout: WorkoutDetail
     @State private var showingHelp = false
@@ -200,7 +209,7 @@ struct WorkoutDetailView: View {
             .padding(20)
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle(Text(summary.startedAt, format: .dateTime.month().day().hour().minute()))
+        .navigationTitle(Text("\(summary.activity.label) · ") + Text(summary.startedAt, format: .dateTime.month().day().hour().minute()))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -216,6 +225,14 @@ struct WorkoutDetailView: View {
         }
     }
 
+    private var noun: String { summary.activity.noun }
+
+    /// R7 and W7 ("looks good") and W3 (heel-first walking) are positive
+    /// feedback rather than cues.
+    private func isAllGood(_ suggestion: WorkoutAnalysis.Suggestion) -> Bool {
+        ["R7", "W7", "W3"].contains(suggestion.id)
+    }
+
     @ViewBuilder
     private var suggestions: some View {
         if !analysis.suggestions.isEmpty {
@@ -225,15 +242,19 @@ struct WorkoutDetailView: View {
                         Text(suggestion.text)
                             .fixedSize(horizontal: false, vertical: true)
                     } icon: {
-                        Image(systemName: suggestion.id == "R7" ? "checkmark.circle.fill" : "lightbulb.fill")
-                            .foregroundStyle(suggestion.id == "R7" ? .green : .yellow)
+                        Image(systemName: isAllGood(suggestion) ? "checkmark.circle.fill" : "lightbulb.fill")
+                            .foregroundStyle(isAllGood(suggestion) ? .green : .yellow)
                     }
                     .font(.subheadline)
                 }
             }
-        } else if !analysis.hasBaseline {
+        } else {
+            // No rule fired: say so rather than leave the card out, so a run
+            // never ends without feedback.
             Card(title: "Suggestions") {
-                Text("This run sets your impact baseline. Suggestions that compare impact start from your next run.")
+                Text(analysis.hasBaseline
+                    ? "No form issues stood out on this \(noun). Keep it up."
+                    : "No form issues stood out on this \(noun). It also sets your impact baseline for \(noun)s, so suggestions that compare impact start from your next \(noun).")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -318,11 +339,11 @@ struct SummaryHelpView: View {
         NavigationStack {
             List {
                 Section {
-                    Text("Suggestions are coaching cues for running form. They are not medical advice, and they don't predict injury.")
+                    Text("Suggestions are coaching cues for running and walking form. They are not medical advice, and they don't predict injury.")
                 }
                 Section("What the summary shows") {
                     help("Strike pattern", "Whether most steps landed on the heel, midfoot, or forefoot.")
-                    help("Impact", "How hard your landings were compared with your own baseline: the average of your previous \(baselineRunCount) runs. Your first run sets the baseline.")
+                    help("Impact", "How hard your landings were compared with your own baseline: the average of your previous \(baselineRunCount) workouts of the same type. Runs and walks have separate baselines, and your first of each sets it.")
                     help("Cadence", "Steps per minute, counting both feet.")
                     help("Contact time", "How long each foot stays on the ground.")
                     help("Swing speed", "How fast your leg swings forward before landing.")

@@ -77,7 +77,7 @@ workout tables to an existing database.
 | DELETE | `/api/workouts/<id>` | — | 204 |
 
 An upload is `client_id` (chosen by the phone, so retries don't duplicate),
-`started_at`, `ended_at` (ISO 8601 with a time zone), `moving_seconds`,
+`activity` (`"running"` or `"walking"`; defaults to running), `started_at`, `ended_at` (ISO 8601 with a time zone), `moving_seconds`,
 `route` (`[{segment, t, lat, lon}]`, a new segment after each pause), and
 `steps` (one per foot-down: `foot`, `t`, `strike_angle_deg`, `impact_g`,
 `swing_speed_dps`, `contact_ms`, `stride_length_cm`, `cadence_spm`; any but
@@ -88,16 +88,27 @@ An upload is `client_id` (chosen by the phone, so retries don't duplicate),
 The summary follows these rules:
 
 - Strike pattern is heel (angle > 8°), midfoot, or forefoot (< −1.6°),
-  assuming the firmware reports positive angles for toes up. No angles are
-  sent to the app.
+  with positive angles meaning heel first and negative toes first (tested on
+  the real shoes). No angles are sent to the app.
 - Impact is sent only as a percentage change from the baseline: the mean
-  impact of the user's previous 5 runs. A first run has no baseline, so the
-  rules that compare impact (R1, R3, R7) don't fire.
+  impact of the user's previous 5 workouts of the same activity (runs and
+  walks never share a baseline). A first run or walk has no baseline, so the
+  rules that compare impact (R1, R7, W7) don't fire.
 - Cadence is the runner's (both feet): twice the board's per-foot cadence
   (`CADENCE_IS_PER_FOOT`, mirrored by `SensorPacket.cadenceIsPerFoot`).
-- R3 counts impact as "above baseline" beyond the ±10% band R7 calls normal.
-  R4 runs only on runs of 15 minutes or more. R6 uses each foot's strike-angle
-  standard deviation and stride coefficient of variation.
+- R1 (overstriding) needs heel-first landings plus either a low cadence
+  (< 165 spm with impact ≥ 15% above baseline) or long contacts (> 300 ms
+  with impact above the ±10% band R7 calls normal); its text adds a
+  cadence target when cadence was low. It replaces the old R3, whose id is
+  retired. R4 runs only on runs of 15 minutes or more. R6 uses each foot's
+  strike-angle standard deviation and stride coefficient of variation.
+- Every walk gets one landing message from its strike pattern: W3
+  (heel-first, the normal walking pattern), W4 (flat-footed) or W5 (toes
+  first). Walks can also get W6 (hard landings: impact ≥ 15% above the
+  walking baseline), R4 (fatigue), R6 (variability), W2 (cadence
+  below 100 spm, the usual brisk-walking threshold) and W7 (100–130 spm with
+  impact within ±10% of baseline). W2 and W7 fire only when there was no
+  issue (W4, W5, W6, R4 or R6). R1, R2, R5 and R7 don't apply to walks.
 
 ## iPhone app
 
@@ -130,7 +141,8 @@ The app has three tabs:
   left vs right, and suggestions. A finished run is saved on the phone first
   and uploaded when the server is reachable, so a run recorded away from the
   Mac's Wi-Fi uploads later (pull to refresh).
-- **Live View** shows one shoe's raw readings at a time.
+- **Live View** shows both shoes side by side: battery and connection,
+  pressure maps, stride and foot motion, and gait.
 
 #### Packet
 
@@ -147,7 +159,9 @@ Each notification is 46 bytes, big-endian:
 | 32–33 | Strike angle | int16 | 0.1° | Each foot-down |
 | 34–37 | Step count (this foot) | uint32 | steps | Each foot-down |
 | 38–41 | Last contact time | uint32 | ms | Each foot-up |
-| 42–45 | Cadence | uint32 | steps/min | Each foot-down; 0 after 3 s without a step |
+| 42 | Battery level | uint8 | 1–4 = 25/50/75/100 % (0 = not read yet) | Every packet |
+| 43 | Spare | uint8 | always 0 | — |
+| 44–45 | Cadence | uint16 | steps/min | Each foot-down; 0 after 3 s without a step |
 
 `StepTracker` in `SensorPacket.swift` turns packets into one step per
 foot-down. Impact and contact time are read at the following foot-down,

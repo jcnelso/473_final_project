@@ -34,8 +34,16 @@ struct SensorPacket: Equatable {
     /// Updated on each foot-up, so on a foot-down it holds the contact that
     /// just ended (the previous step's).
     let lastContactMs: UInt32
-    /// Steps per minute for this foot; 0 after 3 s without a step.
+    /// Battery level 1–4 (25 % steps); nil until the board has read it.
+    let batteryLevel: UInt8?
+    /// Steps per minute for this foot; 0 after 3 s without a step. Sent as
+    /// a uint16, widened to match step count.
     let cadenceSpm: UInt32
+
+    /// 25, 50, 75 or 100; nil until the board has read the battery.
+    var batteryPercent: Int? {
+        batteryLevel.map { Int($0) * 25 }
+    }
 
     init?(data: Data) {
         guard data.count == Self.byteCount else { return nil }
@@ -65,7 +73,11 @@ struct SensorPacket: Equatable {
         strikeAngleDeg = Double(int16(at: 32)) / 10
         stepCount = uint32(at: 34)
         lastContactMs = uint32(at: 38)
-        cadenceSpm = uint32(at: 42)
+        // 1–4 per the firmware; 0 means not read yet, and anything else
+        // is treated the same way rather than shown as a bogus level.
+        batteryLevel = (1...4).contains(bytes[42]) ? bytes[42] : nil
+        // Byte 43 is spare.
+        cadenceSpm = UInt32(uint16(at: 44))
     }
 }
 

@@ -15,11 +15,38 @@ struct RoutePoint: Codable, Equatable {
     }
 }
 
+/// Running or walking. Walks get their own suggestions and impact baseline
+/// on the server (backend/app/analysis.py).
+enum WorkoutActivity: String, Codable, CaseIterable, Identifiable {
+    case running, walking
+
+    var id: Self { self }
+
+    /// "Run" / "Walk"
+    var label: String {
+        switch self {
+        case .running: return "Run"
+        case .walking: return "Walk"
+        }
+    }
+
+    /// "run" / "walk", for use mid-sentence.
+    var noun: String { label.lowercased() }
+
+    var systemImage: String {
+        switch self {
+        case .running: return "figure.run"
+        case .walking: return "figure.walk"
+        }
+    }
+}
+
 /// What the phone uploads when a run finishes, and keeps on disk until the
 /// upload succeeds. The server works out the summary from it.
 struct WorkoutUpload: Codable, Identifiable, Equatable {
     /// Lets the server ignore a repeated upload of the same run.
     var clientId: String
+    var activity: WorkoutActivity
     var startedAt: Date
     var endedAt: Date
     var movingSeconds: Double
@@ -39,10 +66,25 @@ struct WorkoutUpload: Codable, Identifiable, Equatable {
     }
 }
 
+extension WorkoutUpload {
+    /// Runs saved on the phone before walks existed have no activity.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        clientId = try container.decode(String.self, forKey: .clientId)
+        activity = try container.decodeIfPresent(WorkoutActivity.self, forKey: .activity) ?? .running
+        startedAt = try container.decode(Date.self, forKey: .startedAt)
+        endedAt = try container.decode(Date.self, forKey: .endedAt)
+        movingSeconds = try container.decode(Double.self, forKey: .movingSeconds)
+        route = try container.decode([RoutePoint].self, forKey: .route)
+        steps = try container.decode([StepSample].self, forKey: .steps)
+    }
+}
+
 /// A row in the history list.
 struct WorkoutSummary: Decodable, Identifiable, Equatable {
     let id: Int
     let clientId: String
+    let activity: WorkoutActivity
     let startedAt: Date
     let endedAt: Date
     let movingSeconds: Double

@@ -22,8 +22,23 @@ def close_db(_error=None):
 
 
 def init_db():
+    db = get_db()
     schema = resources.files("app").joinpath("schema.sql").read_text()
-    get_db().executescript(schema)
+    db.executescript(schema)
+    _add_missing_columns(db)
+
+
+def _add_missing_columns(db):
+    """CREATE TABLE IF NOT EXISTS leaves existing tables alone, so columns
+    added to schema.sql later are added here. Existing workouts were all
+    runs."""
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(workouts)")}
+    if "activity" not in columns:
+        with db:
+            db.execute(
+                "ALTER TABLE workouts ADD COLUMN activity TEXT NOT NULL DEFAULT 'running'"
+                " CHECK (activity IN ('running', 'walking'))"
+            )
 
 
 @click.command("init-db")

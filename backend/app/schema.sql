@@ -39,13 +39,15 @@ BEGIN
     UPDATE users SET updated_at = CURRENT_TIMESTAMP WHERE id = NEW.id;
 END;
 
--- One row per recorded run. Summary columns serve the history list; the
+-- One row per recorded run or walk. Summary columns serve the history list; the
 -- rest of the summary is the `analysis` JSON from app/analysis.py.
 CREATE TABLE IF NOT EXISTS workouts (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id           INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     -- Chosen by the phone, so a retried upload doesn't create a duplicate.
     client_id         TEXT    NOT NULL CHECK (length(client_id) BETWEEN 1 AND 64),
+    -- Older databases get this column from init_db (app/model.py).
+    activity          TEXT    NOT NULL DEFAULT 'running' CHECK (activity IN ('running', 'walking')),
     started_at        TEXT    NOT NULL,
     ended_at          TEXT    NOT NULL,
     moving_seconds    REAL    NOT NULL CHECK (moving_seconds >= 0),

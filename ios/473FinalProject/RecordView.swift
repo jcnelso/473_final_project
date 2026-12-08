@@ -11,6 +11,8 @@ struct RecordView: View {
     @State private var isSaving = false
     @State private var savedWorkout: WorkoutDetail?
     @State private var saveNotice: String?
+    /// Remembered between workouts.
+    @AppStorage("workoutActivity") private var activity = WorkoutActivity.running
 
     var body: some View {
         NavigationStack {
@@ -57,9 +59,9 @@ struct RecordView: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { recorder.requestLocationPermission() }
-            .confirmationDialog("Finish this run?", isPresented: $confirmingFinish, titleVisibility: .visible) {
-                Button("Save Run") { save() }
-                Button("Discard Run", role: .destructive) { recorder.discard() }
+            .confirmationDialog("Finish this \(recorder.activity.noun)?", isPresented: $confirmingFinish, titleVisibility: .visible) {
+                Button("Save \(recorder.activity.label)") { save() }
+                Button("Discard \(recorder.activity.label)", role: .destructive) { recorder.discard() }
                 Button("Keep Going", role: .cancel) {}
             }
             .sheet(item: $savedWorkout) { workout in
@@ -78,15 +80,15 @@ struct RecordView: View {
     private var title: String {
         switch recorder.state {
         case .idle: return "Record Workout"
-        case .recording: return "Recording"
-        case .paused: return "Paused"
+        case .recording: return "Recording \(recorder.activity.label)"
+        case .paused: return "\(recorder.activity.label) Paused"
         }
     }
 
     private var locationWarning: String? {
         switch recorder.authorization {
         case .denied, .restricted:
-            return "Location access is off, so this run won't have a map, distance, or pace. Turn it on in Settings."
+            return "Location access is off, so this workout won't have a map, distance, or pace. Turn it on in Settings."
         default:
             return nil
         }
@@ -96,16 +98,25 @@ struct RecordView: View {
     private var controls: some View {
         switch recorder.state {
         case .idle:
-            Button {
-                saveNotice = nil
-                recorder.start()
-            } label: {
-                Label("Start", systemImage: "play.fill")
-                    .frame(maxWidth: .infinity)
+            VStack(spacing: 12) {
+                Picker("Activity", selection: $activity) {
+                    ForEach(WorkoutActivity.allCases) { activity in
+                        Label(activity.label, systemImage: activity.systemImage).tag(activity)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                Button {
+                    saveNotice = nil
+                    recorder.start(activity)
+                } label: {
+                    Label("Start \(activity.label)", systemImage: "play.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(isSaving)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(isSaving)
         case .recording, .paused:
             HStack(spacing: 12) {
                 if recorder.state == .recording {

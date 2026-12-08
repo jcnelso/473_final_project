@@ -113,61 +113,39 @@ enum PressureColorScale {
     }
 }
 
-/// Live pressure map of one insole: sensor pressures interpolated across the
-/// foot, with each sensor's real footprint drawn on top.
+/// Live pressure maps of both insoles side by side, with one shared legend.
 struct PressureMapCard: View {
-    /// Force in newtons per FSR, as in SensorPacket.fsrReadings.
-    let readings: [Double?]
-    let shoe: Shoe
+    /// Force in newtons per FSR for each shoe, as in
+    /// SensorPacket.fsrReadings; nil while that shoe has sent nothing.
+    let left: [Double?]?
+    let right: [Double?]?
 
     /// Pressure shown fully red. Running forefoot peaks are around
     /// 200–400 N/in².
     static let scaleMax = 500.0
 
-    private var pressures: [Double?] { FootLayout.pressures(fromForces: readings) }
-
     var body: some View {
         Card(title: "Pressure (N/in²)") {
-            peakLabel
-
-            Canvas { context, size in
-                draw(in: &context, size: size)
+            HStack(alignment: .top, spacing: 12) {
+                FootPressureMap(readings: left, shoe: .left)
+                FootPressureMap(readings: right, shoe: .right)
             }
-            .aspectRatio(FootLayout.aspectRatio, contentMode: .fit)
-            .frame(maxWidth: .infinity, maxHeight: 380)
             .padding(.vertical, 4)
-            .accessibilityElement()
-            .accessibilityLabel("\(shoe.rawValue) foot pressure map")
-            .accessibilityValue(peakDescription)
 
             legend
 
             DisclosureGroup("Sensor values") {
-                ForEach(FootLayout.sites.indices, id: \.self) { index in
-                    Reading(label: "\(index + 1). \(FootLayout.sites[index].name)", value: valueText(index))
-                }
+                ComparisonTable(rows: FootLayout.sites.indices.map { index in
+                    ComparisonRow(
+                        label: "\(index + 1). \(FootLayout.sites[index].name)",
+                        left: Self.valueText(left, index),
+                        right: Self.valueText(right, index)
+                    )
+                })
+                .padding(.top, 4)
             }
             .font(.subheadline)
         }
-    }
-
-    private var peak: (index: Int, value: Double)? {
-        pressures.enumerated()
-            .compactMap { index, value in value.map { (index, $0) } }
-            .max { $0.1 < $1.1 }
-            .map { (index: $0.0, value: $0.1) }
-    }
-
-    private var peakDescription: String {
-        guard let peak else { return "No readings" }
-        return "Peak \(Int(peak.value.rounded())) N/in² at \(FootLayout.sites[peak.index].name.lowercased())"
-    }
-
-    private var peakLabel: some View {
-        Text(peakDescription)
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .monospacedDigit()
     }
 
     private var legend: some View {
@@ -183,42 +161,10 @@ struct PressureMapCard: View {
         .monospacedDigit()
     }
 
-    private func valueText(_ index: Int) -> String {
-        guard index < readings.count, let force = readings[index], let pressure = pressures[index] else {
-            return "ADC failed"
-        }
-        return String(format: "%.1f N · %.0f N/in²", force, pressure)
-    }
-
-    private func draw(in context: inout GraphicsContext, size: CGSize) {
-        let rect = CGRect(origin: .zero, size: size)
-        let outline = FootLayout.outlinePath(for: shoe, in: rect)
-
-        if let image = Self.heatmap(pressures: pressures, shoe: shoe) {
-            var clipped = context
-            clipped.clip(to: outline)
-            clipped.draw(Image(decorative: image, scale: 1).interpolation(.high), in: rect)
-        } else {
-            context.fill(outline, with: .color(.gray.opacity(0.3)))
-        }
-        context.stroke(outline, with: .color(.primary.opacity(0.4)), lineWidth: 1.5)
-
-        // Each sensor's active area, to scale, so it's clear which parts of
-        // the map are measured and which are interpolated.
-        let mmToPoints = rect.height / FootLayout.lengthMm
-        for (index, site) in FootLayout.sites.enumerated() {
-            let center = FootLayout.point(x: site.x, y: site.y, shoe: shoe, in: rect)
-            let radius = site.diameterMm / 2 * mmToPoints
-            let circle = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
-            if pressures[index] == nil {
-                context.fill(circle, with: .color(.gray))
-            }
-            context.stroke(circle, with: .color(.white.opacity(0.85)), lineWidth: 1.2)
-            context.draw(
-                Text("\(index + 1)").font(.caption2.bold()).foregroundColor(.white),
-                at: center
-            )
-        }
+    private static func valueText(_ readings: [Double?]?, _ index: Int) -> String {
+        guard let readings else { return "--" }
+        guard let pressure = FootLayout.pressures(fromForces: readings)[index] else { return "failed" }
+        return String(format: "%.0f", pressure)
     }
 
     /// Inverse-distance-weighted pressure over a coarse grid, as a bitmap the
@@ -274,15 +220,100 @@ struct PressureMapCard: View {
     }
 }
 
+/// One insole's map: sensor pressures interpolated across the foot, with
+/// each sensor's real footprint drawn on top.
+private struct FootPressureMap: View {
+    /// Nil while this shoe has sent nothing.
+    let readings: [Double?]?
+    let shoe: Shoe
+
+    private var pressures: [Double?]? { readings.map(FootLayout.pressures(fromForces:)) }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text(shoe.rawValue)
+                .font(.subheadline.weight(.semibold))
+
+            VStack(spacing: 0) {
+                Text(peakValueText)
+                    .font(.caption.weight(.semibold))
+                Text(peakSiteText)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+
+            Canvas { context, size in
+                draw(in: &context, size: size)
+            }
+            .aspectRatio(FootLayout.aspectRatio, contentMode: .fit)
+            .frame(maxWidth: .infinity, maxHeight: 380)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(shoe.rawValue) foot pressure map")
+        .accessibilityValue("\(peakValueText), \(peakSiteText)")
+    }
+
+    private var peak: (index: Int, value: Double)? {
+        pressures?.enumerated()
+            .compactMap { index, value in value.map { (index, $0) } }
+            .max { $0.1 < $1.1 }
+            .map { (index: $0.0, value: $0.1) }
+    }
+
+    private var peakValueText: String {
+        guard let peak else { return readings == nil ? "Not connected" : "No readings" }
+        return "Peak \(Int(peak.value.rounded())) N/in²"
+    }
+
+    private var peakSiteText: String {
+        peak.map { FootLayout.sites[$0.index].name } ?? " "
+    }
+
+    private func draw(in context: inout GraphicsContext, size: CGSize) {
+        let rect = CGRect(origin: .zero, size: size)
+        let outline = FootLayout.outlinePath(for: shoe, in: rect)
+
+        if let pressures, let image = PressureMapCard.heatmap(pressures: pressures, shoe: shoe) {
+            var clipped = context
+            clipped.clip(to: outline)
+            clipped.draw(Image(decorative: image, scale: 1).interpolation(.high), in: rect)
+        } else {
+            context.fill(outline, with: .color(.gray.opacity(0.2)))
+        }
+        context.stroke(outline, with: .color(.primary.opacity(0.4)), lineWidth: 1.5)
+
+        // Each sensor's active area, to scale, so it's clear which parts of
+        // the map are measured and which are interpolated.
+        let mmToPoints = rect.height / FootLayout.lengthMm
+        let markColor: Color = pressures == nil ? .secondary : .white
+        for (index, site) in FootLayout.sites.enumerated() {
+            let center = FootLayout.point(x: site.x, y: site.y, shoe: shoe, in: rect)
+            let radius = site.diameterMm / 2 * mmToPoints
+            let circle = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+            if let pressures, pressures[index] == nil {
+                context.fill(circle, with: .color(.gray))
+            }
+            context.stroke(circle, with: .color(markColor.opacity(0.85)), lineWidth: 1.2)
+            context.draw(
+                Text("\(index + 1)").font(.caption2.bold()).foregroundColor(markColor),
+                at: center
+            )
+        }
+    }
+}
+
 #Preview {
     // Sample pressures in N/in², sensor 1 first, converted to the newtons
     // the board would send.
     let pressures: [Double] = [280, 200, 220, 150, 100, 250, 400, 350, 120, 300, 180]
     let forces: [Double?] = zip(pressures, FootLayout.sites).map { $0 * $1.areaIn2 }
     return ScrollView {
-        HStack(alignment: .top, spacing: 12) {
-            PressureMapCard(readings: forces, shoe: .left)
-            PressureMapCard(readings: forces.enumerated().map { $0.offset == 3 ? nil : $0.element }, shoe: .right)
+        VStack(spacing: 12) {
+            PressureMapCard(left: forces, right: forces.enumerated().map { $0.offset == 3 ? nil : $0.element })
+            PressureMapCard(left: forces, right: nil)
         }
         .padding()
     }

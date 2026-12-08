@@ -20,6 +20,8 @@ final class WorkoutRecorder: NSObject, ObservableObject {
     private static let maxSpeedMps = 12.0
 
     @Published private(set) var state = State.idle
+    /// Set when recording starts; fixed until it finishes.
+    @Published private(set) var activity = WorkoutActivity.running
     @Published private(set) var authorization: CLAuthorizationStatus
     @Published private(set) var distanceM = 0.0
     /// The route so far, for the live map. One array per segment.
@@ -79,9 +81,10 @@ final class WorkoutRecorder: NSObject, ObservableObject {
 
     // Controls
 
-    func start() {
+    func start(_ activity: WorkoutActivity) {
         guard state == .idle else { return }
         resetRun()
+        self.activity = activity
         startedAt = Date()
         state = .recording
         beginSegment()
@@ -113,6 +116,7 @@ final class WorkoutRecorder: NSObject, ObservableObject {
         let moving = movingSeconds(at: now)
         let upload = WorkoutUpload(
             clientId: UUID().uuidString,
+            activity: activity,
             startedAt: startedAt,
             endedAt: now,
             movingSeconds: moving,

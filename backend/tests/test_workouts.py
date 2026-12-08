@@ -93,23 +93,37 @@ def test_r7_needs_baseline():
     assert ids(make_steps(), baseline=None) == []
 
 
-def test_r1_overstriding():
-    steps = make_steps(strike_angle_deg=15.0, impact_g=2.4, cadence_spm=80.0)
-    assert ids(steps) == ["R1"]
+def suggestions(steps, moving=600.0, baseline=2.0):
+    summary, _ = analysis.analyze(steps, moving, baseline)
+    return summary["suggestions"]
+
+
+def test_r1_overstriding_low_cadence():
+    [s] = suggestions(make_steps(strike_angle_deg=15.0, impact_g=2.4, cadence_spm=80.0))
+    assert s["id"] == "R1"
+    assert s["text"].startswith("You're overstriding") and "5–10% more steps" in s["text"]
+
+
+def test_r1_overstriding_long_contacts():
+    # Was R3: long contacts with impact above the ±10% band, normal cadence.
+    [s] = suggestions(make_steps(strike_angle_deg=12.0, impact_g=2.3, contact_ms=320.0, cadence_spm=85.0))
+    assert s["id"] == "R1"
+    assert s["text"].startswith("You're overstriding") and "steps per minute" not in s["text"]
+    # Within the ±10% band is not "above baseline".
+    steps = make_steps(strike_angle_deg=12.0, impact_g=2.1, contact_ms=320.0, cadence_spm=85.0)
+    assert "R1" not in ids(steps)
+
+
+def test_r1_both_signs_give_one_suggestion():
+    [s] = suggestions(make_steps(strike_angle_deg=15.0, impact_g=2.4, contact_ms=320.0, cadence_spm=80.0))
+    assert s["id"] == "R1"
+    assert "5–10% more steps" in s["text"]
 
 
 def test_r2_low_cadence_only_when_nothing_else():
     assert ids(make_steps(cadence_spm=78.0)) == ["R2"]
     # Forefoot fires R5, which suppresses R2.
     assert ids(make_steps(cadence_spm=78.0, strike_angle_deg=-5.0)) == ["R5"]
-
-
-def test_r3_long_heavy_contacts():
-    steps = make_steps(strike_angle_deg=12.0, impact_g=2.3, contact_ms=320.0, cadence_spm=85.0)
-    assert ids(steps) == ["R3"]
-    # Within the ±10% band is not "above baseline".
-    steps = make_steps(strike_angle_deg=12.0, impact_g=2.1, contact_ms=320.0, cadence_spm=85.0)
-    assert "R3" not in ids(steps)
 
 
 def test_r4_fatigue_needs_long_run():
@@ -152,6 +166,74 @@ def test_r6_ignores_left_right_difference():
     for s in steps:
         s["stride_length_cm"] = 100.0 if s["foot"] == "left" else 140.0
     assert "R6" not in ids(steps)
+
+
+# A typical walk: heel-first, long contacts, 110 spm for the walker.
+WALK = {"strike_angle_deg": 20.0, "contact_ms": 650.0, "cadence_spm": 55.0}
+
+
+def walk_ids(steps, moving=600.0, baseline=2.0):
+    summary, _ = analysis.analyze(steps, moving, baseline, "walking")
+    assert summary["activity"] == "walking"
+    return [s["id"] for s in summary["suggestions"]]
+
+
+def test_walk_good():
+    # Heel-first with long contacts and a cadence R2 would flag on a run.
+    assert ids(make_steps(**WALK)) == ["R2"]
+    assert walk_ids(make_steps(**WALK)) == ["W3", "W7"]
+
+
+def test_walk_skips_running_form_rules():
+    # Would be R1 (overstriding) on a run; on a walk it's W6 (hard landings).
+    assert walk_ids(make_steps(**{**WALK, "impact_g": 2.4})) == ["W6", "W3"]
+
+
+def test_walk_landing_message_on_every_walk():
+    flat = make_steps(**{**WALK, "strike_angle_deg": 3.0})
+    toes = make_steps(**{**WALK, "strike_angle_deg": -5.0})
+    assert walk_ids(flat) == ["W4"]
+    assert walk_ids(toes) == ["W5"]
+    # Flat-footed and toes-first are issues, so they suppress W2 as well as W7.
+    slow_flat = make_steps(**{**WALK, "strike_angle_deg": 3.0, "cadence_spm": 45.0})
+    assert walk_ids(slow_flat) == ["W4"]
+    # Heel-first isn't: it comes with the other messages.
+    assert walk_ids(make_steps(**WALK), baseline=None) == ["W3"]
+    # Too few steps to tell the pattern: no landing message.
+    assert walk_ids(make_steps(n=8, **WALK)) == []
+
+
+def test_walk_hard_landings():
+    summary, _ = analysis.analyze(make_steps(**{**WALK, "impact_g": 3.68}), 600.0, 2.0, "walking")
+    assert [s["id"] for s in summary["suggestions"]] == ["W6", "W3"]
+    assert summary["suggestions"][0]["text"].startswith("Your landings were 84% harder")
+    # Below 15% isn't flagged; W6 also needs a baseline.
+    assert walk_ids(make_steps(**{**WALK, "impact_g": 2.28})) == ["W3"]
+    assert walk_ids(make_steps(**{**WALK, "impact_g": 2.31})) == ["W6", "W3"]
+    assert walk_ids(make_steps(**{**WALK, "impact_g": 9.0}), baseline=None) == ["W3"]
+    # It's an issue, so a slow walk with hard landings doesn't also get W2.
+    assert walk_ids(make_steps(**{**WALK, "impact_g": 2.4, "cadence_spm": 45.0})) == ["W6", "W3"]
+
+
+def test_walk_low_cadence():
+    assert walk_ids(make_steps(**{**WALK, "cadence_spm": 45.0})) == ["W2", "W3"]
+    # W2 doesn't need a baseline; W7 does.
+    assert walk_ids(make_steps(**{**WALK, "cadence_spm": 45.0}), baseline=None) == ["W2", "W3"]
+
+
+def test_walk_fatigue_and_variability_use_walking_words():
+    steps = make_steps(n=1000, duration=1200.0, **WALK)
+    for s in steps:
+        if s["t"] >= 900:
+            s["impact_g"] = 2.6
+    summary, _ = analysis.analyze(steps, 1200.0, 2.0, "walking")
+    assert [s["id"] for s in summary["suggestions"]] == ["R4", "W3"]
+    assert "walk went on" in summary["suggestions"][0]["text"]
+
+    steps = make_steps(**WALK)
+    for i, s in enumerate(steps):
+        s["stride_length_cm"] = 60.0 if (i // 2) % 2 else 90.0
+    assert walk_ids(steps) == ["R6", "W3"]
 
 
 def test_summary_never_exposes_raw_impact_or_angle():
@@ -211,6 +293,58 @@ def test_baseline_is_mean_of_previous_runs(client, token, app):
     assert analysis_json["impact_vs_baseline_pct"] == pytest.approx(20.0)  # 3.0 vs mean 2.5
 
 
+def test_activity_defaults_to_running_and_is_returned(client, token):
+    run = client.post("/api/workouts", json=upload_body(), headers=bearer(token)).json["workout"]
+    assert run["activity"] == run["analysis"]["activity"] == "running"
+
+    body = {**upload_body(client_id="walk", steps=make_steps(**WALK)), "activity": "walking"}
+    walk = client.post("/api/workouts", json=body, headers=bearer(token)).json["workout"]
+    assert walk["activity"] == "walking"
+    assert [s["id"] for s in walk["analysis"]["suggestions"]] == ["W3"]  # first walk: no baseline, so no W7
+
+    listing = client.get("/api/workouts", headers=bearer(token)).json["workouts"]
+    assert sorted(w["activity"] for w in listing) == ["running", "walking"]
+
+
+def test_runs_and_walks_have_separate_baselines(client, token):
+    def upload(client_id, day, activity, impact):
+        body = {
+            **upload_body(client_id=client_id, started=f"2026-10-0{day}T14:00:00Z", steps=make_steps(impact_g=impact)),
+            "activity": activity,
+        }
+        return client.post("/api/workouts", json=body, headers=bearer(token)).json["workout"]["analysis"]
+
+    upload("run-1", 1, "running", 3.0)
+    upload("walk-1", 2, "walking", 1.0)
+    run = upload("run-2", 3, "running", 3.3)
+    walk = upload("walk-2", 4, "walking", 1.2)
+    assert run["impact_vs_baseline_pct"] == pytest.approx(10.0)  # vs run-1 only
+    assert walk["impact_vs_baseline_pct"] == pytest.approx(20.0)  # vs walk-1 only
+
+
+def test_init_db_adds_activity_to_an_older_database(tmp_path):
+    from importlib import resources
+
+    path = tmp_path / "old.sqlite"
+    schema = resources.files("app").joinpath("schema.sql").read_text()
+    old_schema = "\n".join(line for line in schema.splitlines() if "activity" not in line)
+    old = __import__("sqlite3").connect(path)
+    old.executescript(old_schema)
+    old.execute("INSERT INTO users (email, password_hash, display_name) VALUES ('a@b.c', 'x', 'A')")
+    old.execute(
+        "INSERT INTO workouts (user_id, client_id, started_at, ended_at, moving_seconds, distance_m,"
+        " step_count, analysis) VALUES (1, 'old', '2026-10-01 14:00:00', '2026-10-01 14:10:00', 600, 0, 0, '{}')"
+    )
+    old.commit()
+    old.close()
+
+    app = create_app({"TESTING": True, "DATABASE": str(path)})
+    with app.app_context():
+        init_db()
+        init_db()  # safe to run again
+        assert get_db().execute("SELECT activity FROM workouts").fetchone()[0] == "running"
+
+
 def test_workouts_are_private(client, token):
     workout_id = client.post("/api/workouts", json=upload_body(), headers=bearer(token)).json["workout"]["id"]
     other = sign_up(client, email="other@umich.edu").json["token"]
@@ -232,6 +366,8 @@ def test_workouts_are_private(client, token):
         {"steps": [{"foot": "left", "t": 1, "impact_g": -1}]},
         {"route": [{"segment": 0, "t": 0, "lat": 91, "lon": 0}]},
         {"route": "nope"},
+        {"activity": "cycling"},
+        {"activity": None},
     ],
 )
 def test_upload_validation(client, token, change):

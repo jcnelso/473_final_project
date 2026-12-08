@@ -39,29 +39,15 @@ struct SignOutButton: View {
     }
 }
 
-/// Raw readings from one shoe at a time.
+/// Both shoes' live readings on one page, left and right side by side.
 private struct LiveView: View {
-    // Both shoes' connections live in the manager, so switching pages only
-    // changes which one is shown.
     let ble: BLEManager
     let canSignOut: Bool
-    @State private var selectedShoe = Shoe.left
 
     var body: some View {
         NavigationStack {
-            ShoePage(ble: ble, connection: ble.connection(for: selectedShoe))
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    Picker("Shoe", selection: $selectedShoe) {
-                        ForEach(Shoe.allCases) { shoe in
-                            Text(shoe.rawValue).tag(shoe)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 8)
-                    .background(.bar)
-                }
-                .navigationTitle("\(selectedShoe.rawValue) Shoe")
+            LivePage(ble: ble, left: ble.connection(for: .left), right: ble.connection(for: .right))
+                .navigationTitle("Live View")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .navigationBarTrailing) {
@@ -72,19 +58,26 @@ private struct LiveView: View {
     }
 }
 
-private struct ShoePage: View {
+private struct LivePage: View {
     let ble: BLEManager
-    @ObservedObject var connection: ShoeConnection
+    @ObservedObject var left: ShoeConnection
+    @ObservedObject var right: ShoeConnection
 
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
-                ConnectionCard(ble: ble, connection: connection)
+                Card(title: "Shoes") {
+                    ShoeConnectionRow(ble: ble, connection: left)
+                    Divider()
+                    ShoeConnectionRow(ble: ble, connection: right)
+                }
 
-                if let packet = connection.latestPacket {
-                    PressureMapCard(readings: packet.fsrReadings, shoe: connection.shoe)
-                    StrideSensorCard(packet: packet)
-                    GaitCard(packet: packet, averageContactMs: connection.averageContactMs)
+                // Shown once either shoe has sent data; the other shoe's
+                // side reads "--" until it does too.
+                if left.latestPacket != nil || right.latestPacket != nil {
+                    PressureMapCard(left: left.latestPacket?.fsrReadings, right: right.latestPacket?.fsrReadings)
+                    StrideSensorCard(left: left.latestPacket, right: right.latestPacket)
+                    GaitCard(left: left, right: right)
                 }
             }
             .padding(20)
@@ -93,16 +86,31 @@ private struct ShoePage: View {
     }
 }
 
-private struct ConnectionCard: View {
+private struct ShoeConnectionRow: View {
     let ble: BLEManager
     @ObservedObject var connection: ShoeConnection
 
+    private var statusText: String {
+        guard connection.packetCount > 0 else { return connection.status.rawValue }
+        return "\(connection.status.rawValue) · \(Int(connection.packetsPerSecond.rounded())) Hz · \(connection.packetCount) packets"
+    }
+
     var body: some View {
-        Card(title: connection.shoe.advertisedName) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(connection.status.rawValue)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        Text(connection.shoe.advertisedName)
+                            .font(.subheadline.weight(.semibold))
+                        if let level = connection.latestPacket?.batteryLevel {
+                            BatteryIcon(level: level)
+                        }
+                    }
+                    Text(statusText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
 
                 Spacer()
 
@@ -116,16 +124,10 @@ private struct ConnectionCard: View {
                 .buttonStyle(.bordered)
             }
 
-            if connection.packetCount > 0 {
-                Reading(label: "Packets", value: "\(connection.packetCount)")
-                Reading(label: "Rate", value: "\(Int(connection.packetsPerSecond.rounded())) Hz")
-            }
-
             if connection.badPacketCount > 0 {
-                Reading(
-                    label: "Bad packets",
-                    value: "\(connection.badPacketCount) (last \(connection.lastBadPacketLength ?? 0) bytes)"
-                )
+                Text("Bad packets: \(connection.badPacketCount) (last \(connection.lastBadPacketLength ?? 0) bytes)")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
             }
 
             if let errorMessage = connection.errorMessage {
@@ -138,36 +140,129 @@ private struct ConnectionCard: View {
     }
 }
 
-/// The IMU's per-stride values as the board sends them. This tab is for
-/// checking the hardware; the workout summary reports these only as
-/// patterns and changes from baseline.
-private struct StrideSensorCard: View {
-    let packet: SensorPacket
+/// The board reports battery in quarters, so the icon shows exactly that.
+private struct BatteryIcon: View {
+    /// 1–4 quarters, as the board sends it.
+    let level: UInt8
 
     var body: some View {
-        Card(title: "IMU (raw)") {
-            Reading(label: "Stride length", value: "\(packet.strideLengthCm) cm")
-            Reading(label: "Total distance", value: String(format: "%.1f m", Double(packet.totalDistanceDm) / 10))
-            Reading(label: "Mounting tilt", value: String(format: "%.1f°", packet.mountingTiltDeg))
-            Reading(label: "Impact peak", value: String(format: "%.2f g", packet.impactPeakG))
-            Reading(label: "Swing speed", value: "\(packet.swingSpeedDps) °/s")
-            Reading(label: "Strike angle", value: String(format: "%.1f°", packet.strikeAngleDeg))
+        Image(systemName: "battery.\(Int(level) * 25)")
+            .font(.subheadline)
+            .foregroundStyle(level <= 1 ? Color.red : Color.secondary)
+            .accessibilityLabel("Battery \(description)")
+    }
+
+    private var description: String {
+        switch level {
+        case 4: return "full"
+        case 3: return "three quarters full"
+        case 2: return "half full"
+        default: return "a quarter full"
         }
     }
 }
 
+/// The IMU's per-stride values as the board sends them. This tab is for
+/// checking the hardware; the workout summary reports these only as
+/// patterns and changes from baseline.
+private struct StrideSensorCard: View {
+    let left: SensorPacket?
+    let right: SensorPacket?
+
+    var body: some View {
+        Card(title: "Stride & foot motion") {
+            ComparisonTable(rows: [
+                row("Stride length") { "\($0.strideLengthCm) cm" },
+                row("Total distance") { String(format: "%.1f m", Double($0.totalDistanceDm) / 10) },
+                row("Mounting tilt") { String(format: "%.1f°", $0.mountingTiltDeg) },
+                row("Impact peak") { String(format: "%.2f g", $0.impactPeakG) },
+                row("Swing speed") { "\($0.swingSpeedDps) °/s" },
+                row("Strike angle") { String(format: "%.1f°", $0.strikeAngleDeg) },
+            ])
+        }
+    }
+
+    private func row(_ label: String, _ format: (SensorPacket) -> String) -> ComparisonRow {
+        ComparisonRow(label: label, left: left.map(format) ?? "--", right: right.map(format) ?? "--")
+    }
+}
+
 private struct GaitCard: View {
-    let packet: SensorPacket
-    let averageContactMs: Double?
+    @ObservedObject var left: ShoeConnection
+    @ObservedObject var right: ShoeConnection
 
     var body: some View {
         Card(title: "Gait") {
-            Reading(label: "Steps", value: "\(packet.stepCount)")
-            Reading(
-                label: "Average contact time",
-                value: averageContactMs.map { "\(Int($0.rounded())) ms" } ?? "--"
-            )
-            Reading(label: "Cadence (this foot)", value: "\(packet.cadenceSpm) spm")
+            ComparisonTable(rows: [
+                row("Steps", combined: sum(\.stepCount).map { "\($0)" }) {
+                    $0.latestPacket.map { "\($0.stepCount)" }
+                },
+                row("Avg. contact", combined: "") {
+                    $0.averageContactMs.map { "\(Int($0.rounded())) ms" }
+                },
+                // Each board counts its own foot's steps, so a runner's
+                // cadence is the two feet added together.
+                row("Cadence", combined: sum(\.cadenceSpm).map { "\($0) spm" }) {
+                    $0.latestPacket.map { "\($0.cadenceSpm) spm" }
+                },
+            ])
+        }
+    }
+
+    /// Left + right; nil until both shoes have sent data.
+    private func sum(_ field: KeyPath<SensorPacket, UInt32>) -> UInt32? {
+        guard let l = left.latestPacket, let r = right.latestPacket else { return nil }
+        return l[keyPath: field] + r[keyPath: field]
+    }
+
+    private func row(_ label: String, combined: String?, _ format: (ShoeConnection) -> String?) -> ComparisonRow {
+        ComparisonRow(label: label, left: format(left) ?? "--", right: format(right) ?? "--", combined: combined ?? "--")
+    }
+}
+
+struct ComparisonRow {
+    let label: String
+    let left: String
+    let right: String
+    /// Value for a "Both" column; the column is shown when any row has one.
+    var combined: String? = nil
+}
+
+/// Rows of label, left value, right value, under a Left / Right header.
+struct ComparisonTable: View {
+    let rows: [ComparisonRow]
+
+    private var showsCombined: Bool { rows.contains { $0.combined != nil } }
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+            GridRow {
+                Text("")
+                Text("Left").gridColumnAlignment(.trailing)
+                Text("Right").gridColumnAlignment(.trailing)
+                if showsCombined {
+                    Text("Both").gridColumnAlignment(.trailing)
+                }
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+
+            ForEach(rows.indices, id: \.self) { index in
+                GridRow {
+                    Text(rows[index].label)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(rows[index].left)
+                    Text(rows[index].right)
+                    if showsCombined {
+                        Text(rows[index].combined ?? "")
+                            .fontWeight(.semibold)
+                    }
+                }
+                .font(.subheadline)
+                .monospacedDigit()
+                .lineLimit(1)
+            }
         }
     }
 }

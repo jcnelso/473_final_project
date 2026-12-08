@@ -114,8 +114,14 @@ def _parse_upload(data):
             parsed[field] = _number(step.get(field), f"steps[{i}].{field}", minimum, optional=True)
         steps.append(parsed)
 
+    # Optional so runs saved by an older app version still upload.
+    activity = data.get("activity", "running")
+    if activity not in analysis.ACTIVITIES:
+        raise _invalid("activity must be 'running' or 'walking'.")
+
     return {
         "client_id": client_id,
+        "activity": activity,
         "started_at": started_at,
         "ended_at": ended_at,
         "moving_seconds": moving_seconds,
@@ -139,13 +145,15 @@ def _segments(points):
 # --- Storage ------------------------------------------------------------------
 
 
-def _baseline_impact_g(db, user_id, started_at):
-    """Mean impact of the runner's previous runs, or None for a first run."""
+def _baseline_impact_g(db, user_id, activity, started_at):
+    """Mean impact of the user's previous workouts of the same activity, or
+    None for the first one. Walking impacts are much lower than running
+    ones, so the two never share a baseline."""
     rows = db.execute(
         "SELECT impact_g FROM workouts"
-        " WHERE user_id = ? AND started_at < ? AND impact_g IS NOT NULL"
+        " WHERE user_id = ? AND activity = ? AND started_at < ? AND impact_g IS NOT NULL"
         " ORDER BY started_at DESC LIMIT ?",
-        (user_id, started_at, analysis.BASELINE_RUN_COUNT),
+        (user_id, activity, started_at, analysis.BASELINE_RUN_COUNT),
     ).fetchall()
     if not rows:
         return None
@@ -175,17 +183,18 @@ def create_workout(user, upload):
     steps = sorted(upload["steps"], key=lambda s: s["t"])
     route = upload["route"]
     distance_m = analysis.route_distance_m(_segments(route))
-    baseline = _baseline_impact_g(db, user["id"], upload["started_at"])
-    summary, impact_g = analysis.analyze(steps, upload["moving_seconds"], baseline)
+    baseline = _baseline_impact_g(db, user["id"], upload["activity"], upload["started_at"])
+    summary, impact_g = analysis.analyze(steps, upload["moving_seconds"], baseline, upload["activity"])
 
     with db:
         cursor = db.execute(
-            "INSERT INTO workouts (user_id, client_id, started_at, ended_at, moving_seconds,"
-            " distance_m, step_count, cadence_spm, impact_g, baseline_impact_g, analysis)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO workouts (user_id, client_id, activity, started_at, ended_at,"
+            " moving_seconds, distance_m, step_count, cadence_spm, impact_g, baseline_impact_g,"
+            " analysis) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 user["id"],
                 upload["client_id"],
+                upload["activity"],
                 upload["started_at"],
                 upload["ended_at"],
                 upload["moving_seconds"],
@@ -226,6 +235,7 @@ def _summary_json(workout):
     return {
         "id": workout["id"],
         "client_id": workout["client_id"],
+        "activity": workout["activity"],
         "started_at": _iso(workout["started_at"]),
         "ended_at": _iso(workout["ended_at"]),
         "moving_seconds": workout["moving_seconds"],
@@ -254,7 +264,8 @@ def _detail_json(workout):
 @workouts.post("/workouts")
 @login_required
 def upload_workout():
-    """Body: client_id, started_at, ended_at, moving_seconds, route, steps.
+    """Body: client_id, activity ('running' or 'walking'; default running),
+    started_at, ended_at, moving_seconds, route, steps.
     201 with the new workout, or 200 with the stored one for a repeated
     client_id."""
     workout, created = create_workout(g.user, _parse_upload(request.get_json(silent=True)))
