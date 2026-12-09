@@ -162,6 +162,8 @@ struct PressureMapCard: View {
     /// Shown on a foot with no values.
     let emptyText: String
     let showsSensorValues: Bool
+    /// Pressure shown fully red.
+    let scaleMax: Double
 
     init(
         left: [Double?]?,
@@ -169,7 +171,8 @@ struct PressureMapCard: View {
         title: String = "Pressure (kPa)",
         peakLabel: String = "Peak",
         emptyText: String = "Not connected",
-        showsSensorValues: Bool = true
+        showsSensorValues: Bool = true,
+        scaleMax: Double = PressureMapCard.liveScaleMax
     ) {
         // One value per site, whatever length came in (e.g. from the server).
         let fit: ([Double?]) -> [Double?] = { values in
@@ -181,6 +184,7 @@ struct PressureMapCard: View {
         self.peakLabel = peakLabel
         self.emptyText = emptyText
         self.showsSensorValues = showsSensorValues
+        self.scaleMax = scaleMax
     }
 
     /// Live maps from force in newtons per FSR, as in
@@ -192,15 +196,19 @@ struct PressureMapCard: View {
         )
     }
 
-    /// Pressure shown fully red (equivalent to the old 500 N/in²). Running
+    /// Live map's full red (equivalent to the old 500 N/in²). Running
     /// forefoot peaks are around 310–620 kPa.
-    static let scaleMax = 775.0
+    static let liveScaleMax = 775.0
+    /// A workout's average stance pressure map's full red. Averages over
+    /// the whole contact run lower than live peaks, so they get a lower
+    /// scale to use more of the colour range.
+    static let averageScaleMax = 500.0
 
     var body: some View {
         Card(title: title) {
             HStack(alignment: .top, spacing: 12) {
-                FootPressureMap(pressures: left, shoe: .left, peakLabel: peakLabel, emptyText: emptyText)
-                FootPressureMap(pressures: right, shoe: .right, peakLabel: peakLabel, emptyText: emptyText)
+                FootPressureMap(pressures: left, shoe: .left, peakLabel: peakLabel, emptyText: emptyText, scaleMax: scaleMax)
+                FootPressureMap(pressures: right, shoe: .right, peakLabel: peakLabel, emptyText: emptyText, scaleMax: scaleMax)
             }
             .padding(.vertical, 4)
 
@@ -228,7 +236,7 @@ struct PressureMapCard: View {
             Capsule()
                 .fill(LinearGradient(gradient: PressureColorScale.gradient, startPoint: .leading, endPoint: .trailing))
                 .frame(height: 8)
-            Text("\(Int(Self.scaleMax))+ kPa")
+            Text("\(Int(scaleMax))+ kPa")
         }
         .font(.caption)
         .foregroundStyle(.secondary)
@@ -244,7 +252,7 @@ struct PressureMapCard: View {
     /// Inverse-distance-weighted pressure over a coarse grid, as a bitmap the
     /// size of the outline's bounding box. Drawn with smooth scaling, the
     /// grid cells blend into a continuous map. Nil when every read failed.
-    static func heatmap(pressures: [Double?], shoe: Shoe, columns: Int = 42, rows: Int = 100) -> CGImage? {
+    static func heatmap(pressures: [Double?], shoe: Shoe, scaleMax: Double, columns: Int = 42, rows: Int = 100) -> CGImage? {
         let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
         let samples: [(x: Double, y: Double, value: Double)] = FootLayout.sites.indices.compactMap { index in
             guard let value = pressures[index] else { return nil }
@@ -302,6 +310,7 @@ private struct FootPressureMap: View {
     let shoe: Shoe
     let peakLabel: String
     let emptyText: String
+    let scaleMax: Double
 
     var body: some View {
         VStack(spacing: 6) {
@@ -350,7 +359,7 @@ private struct FootPressureMap: View {
         let rect = CGRect(origin: .zero, size: size)
         let outline = FootLayout.outlinePath(for: shoe, in: rect)
 
-        if let pressures, let image = PressureMapCard.heatmap(pressures: pressures, shoe: shoe) {
+        if let pressures, let image = PressureMapCard.heatmap(pressures: pressures, shoe: shoe, scaleMax: scaleMax) {
             var clipped = context
             clipped.clip(to: outline)
             clipped.draw(Image(decorative: image, scale: 1).interpolation(.high), in: rect)
@@ -394,7 +403,8 @@ private struct FootPressureMap: View {
                 title: "Average stance pressure (kPa)",
                 peakLabel: "Highest",
                 emptyText: "No data",
-                showsSensorValues: false
+                showsSensorValues: false,
+                scaleMax: PressureMapCard.averageScaleMax
             )
         }
         .padding()

@@ -217,7 +217,8 @@ struct WorkoutDetailView: View {
                         title: "Average stance pressure (kPa)",
                         peakLabel: "Highest",
                         emptyText: "No data",
-                        showsSensorValues: false
+                        showsSensorValues: false,
+                        scaleMax: PressureMapCard.averageScaleMax
                     )
                 }
 
@@ -366,7 +367,7 @@ struct SummaryHelpView: View {
                     help("Cadence", "Steps per minute, counting both feet.")
                     help("Contact time", "How long each foot stays on the ground.")
                     help("Swing speed", "How fast your leg swings forward before landing.")
-                    help("Average stance pressure", "Each sensor's average pressure while that foot was on the ground, on the same colour scale as the live map.")
+                    help("Average stance pressure", "Each sensor's average pressure while that foot was on the ground. Its colour scale tops out at \(Int(PressureMapCard.averageScaleMax)) kPa, lower than the live map's, since averages run lower than peaks.")
                     help("Distance and pace", "Outdoors, from your phone's GPS. Indoors, from the stride lengths your shoes measure. Paused time isn't counted.")
                 }
             }

@@ -94,7 +94,8 @@ readings, or null for the whole foot). The phone averages only packets where
 the foot is on the ground (total insole force ≥ 20 N) and sends a foot only
 after at least 50 such packets. The detail response returns it (null for
 older workouts), and the app draws it as the average stance pressure map on
-the live map's 0–775 kPa scale. Other users' workouts return 404.
+a 0–500 kPa scale (the live map's is 0–775 kPa, since live peaks run
+higher). Other users' workouts return 404.
 
 The summary follows these rules:
 
