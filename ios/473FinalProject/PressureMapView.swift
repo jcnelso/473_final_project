@@ -11,9 +11,9 @@ struct FSRSite {
     /// Diameter of the active sensing area.
     let diameterMm: Double
 
-    var areaIn2: Double {
+    var areaMm2: Double {
         let radius = diameterMm / 2
-        return .pi * radius * radius / FootLayout.mm2PerIn2
+        return .pi * radius * radius
     }
 }
 
@@ -21,7 +21,6 @@ struct FSRSite {
 /// Positions are estimates from the sensor names; adjust x/y here if the map
 /// doesn't line up with the real insole.
 enum FootLayout {
-    static let mm2PerIn2 = 645.16
     /// Insole length used to draw the sensor circles to scale.
     static let lengthMm = 260.0
     /// Outline width / length.
@@ -78,12 +77,49 @@ enum FootLayout {
         return path
     }
 
-    /// N/in² for each sensor; nil where the ADC read failed.
+    /// kPa for each sensor; nil where the ADC read failed.
+    /// N/mm² is MPa, so × 1000 gives kPa.
     static func pressures(fromForces forces: [Double?]) -> [Double?] {
         sites.indices.map { index in
             guard index < forces.count, let force = forces[index] else { return nil }
-            return force / sites[index].areaIn2
+            return force / sites[index].areaMm2 * 1000
         }
+    }
+}
+
+/// Each FSR's mean pressure in kPa over the packets where the foot was on
+/// the ground, for a workout's average pressure map. Packets in the air
+/// (most of a running stride) read about zero and would wash the map out,
+/// so they're left out.
+struct StancePressureAverage {
+    /// Total force across the insole at which the foot counts as on the
+    /// ground. Above the sensors' resting noise, well below body weight.
+    static let stanceMinTotalN = 20.0
+    /// Fewer stance packets than this (about half a second) is too little
+    /// to show.
+    static let minStancePackets = 50
+
+    private var sums = [Double](repeating: 0, count: SensorPacket.fsrCount)
+    private var counts = [Int](repeating: 0, count: SensorPacket.fsrCount)
+    private var stancePackets = 0
+
+    mutating func add(_ packet: SensorPacket) {
+        let total = packet.fsrReadings.compactMap { $0 }.reduce(0, +)
+        guard total >= Self.stanceMinTotalN else { return }
+        stancePackets += 1
+        for (index, pressure) in FootLayout.pressures(fromForces: packet.fsrReadings).enumerated() {
+            if let pressure {
+                sums[index] += pressure
+                counts[index] += 1
+            }
+        }
+    }
+
+    /// kPa per sensor, sensor 1 first, with nil for a sensor that never
+    /// read. Nil when the foot was on the ground too little.
+    var averagesKpa: [Double?]? {
+        guard stancePackets >= Self.minStancePackets else { return nil }
+        return zip(sums, counts).map { sum, count in count > 0 ? sum / Double(count) : nil }
     }
 }
 
@@ -113,38 +149,76 @@ enum PressureColorScale {
     }
 }
 
-/// Live pressure maps of both insoles side by side, with one shared legend.
+/// Pressure maps of both insoles side by side, with one shared legend: live
+/// on the shoes page, and a workout's average in its summary.
 struct PressureMapCard: View {
-    /// Force in newtons per FSR for each shoe, as in
-    /// SensorPacket.fsrReadings; nil while that shoe has sent nothing.
+    /// kPa per FSR for each shoe, sensor 1 first; nil while that shoe has
+    /// nothing to show.
     let left: [Double?]?
     let right: [Double?]?
+    let title: String
+    /// Shown before the highest sensor's value.
+    let peakLabel: String
+    /// Shown on a foot with no values.
+    let emptyText: String
+    let showsSensorValues: Bool
 
-    /// Pressure shown fully red. Running forefoot peaks are around
-    /// 200–400 N/in².
-    static let scaleMax = 500.0
+    init(
+        left: [Double?]?,
+        right: [Double?]?,
+        title: String = "Pressure (kPa)",
+        peakLabel: String = "Peak",
+        emptyText: String = "Not connected",
+        showsSensorValues: Bool = true
+    ) {
+        // One value per site, whatever length came in (e.g. from the server).
+        let fit: ([Double?]) -> [Double?] = { values in
+            FootLayout.sites.indices.map { $0 < values.count ? values[$0] : nil }
+        }
+        self.left = left.map(fit)
+        self.right = right.map(fit)
+        self.title = title
+        self.peakLabel = peakLabel
+        self.emptyText = emptyText
+        self.showsSensorValues = showsSensorValues
+    }
+
+    /// Live maps from force in newtons per FSR, as in
+    /// SensorPacket.fsrReadings.
+    init(leftForces: [Double?]?, rightForces: [Double?]?) {
+        self.init(
+            left: leftForces.map(FootLayout.pressures(fromForces:)),
+            right: rightForces.map(FootLayout.pressures(fromForces:))
+        )
+    }
+
+    /// Pressure shown fully red (equivalent to the old 500 N/in²). Running
+    /// forefoot peaks are around 310–620 kPa.
+    static let scaleMax = 775.0
 
     var body: some View {
-        Card(title: "Pressure (N/in²)") {
+        Card(title: title) {
             HStack(alignment: .top, spacing: 12) {
-                FootPressureMap(readings: left, shoe: .left)
-                FootPressureMap(readings: right, shoe: .right)
+                FootPressureMap(pressures: left, shoe: .left, peakLabel: peakLabel, emptyText: emptyText)
+                FootPressureMap(pressures: right, shoe: .right, peakLabel: peakLabel, emptyText: emptyText)
             }
             .padding(.vertical, 4)
 
             legend
 
-            DisclosureGroup("Sensor values") {
-                ComparisonTable(rows: FootLayout.sites.indices.map { index in
-                    ComparisonRow(
-                        label: "\(index + 1). \(FootLayout.sites[index].name)",
-                        left: Self.valueText(left, index),
-                        right: Self.valueText(right, index)
-                    )
-                })
-                .padding(.top, 4)
+            if showsSensorValues {
+                DisclosureGroup("Sensor values") {
+                    ComparisonTable(rows: FootLayout.sites.indices.map { index in
+                        ComparisonRow(
+                            label: "\(index + 1). \(FootLayout.sites[index].name)",
+                            left: Self.valueText(left, index),
+                            right: Self.valueText(right, index)
+                        )
+                    })
+                    .padding(.top, 4)
+                }
+                .font(.subheadline)
             }
-            .font(.subheadline)
         }
     }
 
@@ -154,16 +228,16 @@ struct PressureMapCard: View {
             Capsule()
                 .fill(LinearGradient(gradient: PressureColorScale.gradient, startPoint: .leading, endPoint: .trailing))
                 .frame(height: 8)
-            Text("\(Int(Self.scaleMax))+ N/in²")
+            Text("\(Int(Self.scaleMax))+ kPa")
         }
         .font(.caption)
         .foregroundStyle(.secondary)
         .monospacedDigit()
     }
 
-    private static func valueText(_ readings: [Double?]?, _ index: Int) -> String {
-        guard let readings else { return "--" }
-        guard let pressure = FootLayout.pressures(fromForces: readings)[index] else { return "failed" }
+    private static func valueText(_ pressures: [Double?]?, _ index: Int) -> String {
+        guard let pressures else { return "--" }
+        guard let pressure = pressures[index] else { return "failed" }
         return String(format: "%.0f", pressure)
     }
 
@@ -223,11 +297,11 @@ struct PressureMapCard: View {
 /// One insole's map: sensor pressures interpolated across the foot, with
 /// each sensor's real footprint drawn on top.
 private struct FootPressureMap: View {
-    /// Nil while this shoe has sent nothing.
-    let readings: [Double?]?
+    /// kPa per site; nil while this shoe has nothing to show.
+    let pressures: [Double?]?
     let shoe: Shoe
-
-    private var pressures: [Double?]? { readings.map(FootLayout.pressures(fromForces:)) }
+    let peakLabel: String
+    let emptyText: String
 
     var body: some View {
         VStack(spacing: 6) {
@@ -264,8 +338,8 @@ private struct FootPressureMap: View {
     }
 
     private var peakValueText: String {
-        guard let peak else { return readings == nil ? "Not connected" : "No readings" }
-        return "Peak \(Int(peak.value.rounded())) N/in²"
+        guard let peak else { return pressures == nil ? emptyText : "No readings" }
+        return "\(peakLabel) \(Int(peak.value.rounded())) kPa"
     }
 
     private var peakSiteText: String {
@@ -306,14 +380,22 @@ private struct FootPressureMap: View {
 }
 
 #Preview {
-    // Sample pressures in N/in², sensor 1 first, converted to the newtons
+    // Sample pressures in kPa, sensor 1 first, converted to the newtons
     // the board would send.
-    let pressures: [Double] = [280, 200, 220, 150, 100, 250, 400, 350, 120, 300, 180]
-    let forces: [Double?] = zip(pressures, FootLayout.sites).map { $0 * $1.areaIn2 }
+    let pressures: [Double] = [434, 310, 341, 233, 155, 388, 620, 543, 186, 465, 279]
+    let forces: [Double?] = zip(pressures, FootLayout.sites).map { $0 / 1000 * $1.areaMm2 }
     return ScrollView {
         VStack(spacing: 12) {
-            PressureMapCard(left: forces, right: forces.enumerated().map { $0.offset == 3 ? nil : $0.element })
-            PressureMapCard(left: forces, right: nil)
+            PressureMapCard(leftForces: forces, rightForces: forces.enumerated().map { $0.offset == 3 ? nil : $0.element })
+            PressureMapCard(leftForces: forces, rightForces: nil)
+            PressureMapCard(
+                left: pressures.map { $0 * 0.6 },
+                right: nil,
+                title: "Average stance pressure (kPa)",
+                peakLabel: "Highest",
+                emptyText: "No data",
+                showsSensorValues: false
+            )
         }
         .padding()
     }

@@ -48,6 +48,10 @@ CREATE TABLE IF NOT EXISTS workouts (
     client_id         TEXT    NOT NULL CHECK (length(client_id) BETWEEN 1 AND 64),
     -- Older databases get this column from init_db (app/model.py).
     activity          TEXT    NOT NULL DEFAULT 'running' CHECK (activity IN ('running', 'walking')),
+    -- 1 for a treadmill or indoor track: no route, and distance_m comes from
+    -- the shoes' stride lengths instead of GPS. Added to older databases by
+    -- init_db too.
+    indoor            INTEGER NOT NULL DEFAULT 0 CHECK (indoor IN (0, 1)),
     started_at        TEXT    NOT NULL,
     ended_at          TEXT    NOT NULL,
     moving_seconds    REAL    NOT NULL CHECK (moving_seconds >= 0),
@@ -59,13 +63,18 @@ CREATE TABLE IF NOT EXISTS workouts (
     impact_g          REAL,
     baseline_impact_g REAL,
     analysis          TEXT    NOT NULL,
+    -- JSON {"left": [...], "right": [...]}: each FSR's mean pressure in kPa
+    -- while that foot was on the ground, sensor 1 first; null for a foot (or
+    -- sensor) with no readings. Null for workouts recorded before this
+    -- existed. Added to older databases by init_db too.
+    pressure_kpa      TEXT,
     created_at        TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (user_id, client_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_workouts_user_started ON workouts (user_id, started_at);
 
--- GPS fixes in order. A new segment starts after each pause, and the map and
+-- GPS fixes in order (none for indoor workouts). A new segment starts after each pause, and the map and
 -- distance don't join the gap.
 CREATE TABLE IF NOT EXISTS workout_route_points (
     workout_id INTEGER NOT NULL REFERENCES workouts (id) ON DELETE CASCADE,

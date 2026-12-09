@@ -33,6 +33,11 @@ enum WorkoutActivity: String, Codable, CaseIterable, Identifiable {
     /// "run" / "walk", for use mid-sentence.
     var noun: String { label.lowercased() }
 
+    /// "Indoor Run" / "Run"
+    func label(indoor: Bool) -> String {
+        indoor ? "Indoor \(label)" : label
+    }
+
     var systemImage: String {
         switch self {
         case .running: return "figure.run"
@@ -41,23 +46,38 @@ enum WorkoutActivity: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// Each FSR's mean stance pressure in kPa for one workout, sensor 1 first
+/// (StancePressureAverage). A foot is nil when it had too little data.
+struct FootPressures: Codable, Equatable {
+    var left: [Double?]?
+    var right: [Double?]?
+}
+
 /// What the phone uploads when a run finishes, and keeps on disk until the
 /// upload succeeds. The server works out the summary from it.
 struct WorkoutUpload: Codable, Identifiable, Equatable {
     /// Lets the server ignore a repeated upload of the same run.
     var clientId: String
     var activity: WorkoutActivity
+    /// Treadmill or indoor track: no route, and the distance comes from the
+    /// shoes' stride lengths (imuDistanceM).
+    var indoor: Bool
+    /// Set only on indoor workouts.
+    var imuDistanceM: Double?
     var startedAt: Date
     var endedAt: Date
     var movingSeconds: Double
     var route: [RoutePoint]
     var steps: [StepSample]
+    /// Nil when neither foot had enough data.
+    var pressureKpa: FootPressures?
 
     var id: String { clientId }
 
     /// Same rule as the server's: pauses aren't counted.
     var distanceM: Double {
-        zip(route, route.dropFirst()).reduce(0) { total, pair in
+        if indoor { return imuDistanceM ?? 0 }
+        return zip(route, route.dropFirst()).reduce(0) { total, pair in
             guard pair.0.segment == pair.1.segment else { return total }
             let a = CLLocation(latitude: pair.0.lat, longitude: pair.0.lon)
             let b = CLLocation(latitude: pair.1.lat, longitude: pair.1.lon)
@@ -67,16 +87,20 @@ struct WorkoutUpload: Codable, Identifiable, Equatable {
 }
 
 extension WorkoutUpload {
-    /// Runs saved on the phone before walks existed have no activity.
+    /// Runs saved on the phone before walks or indoor mode existed have no
+    /// activity or indoor flag.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         clientId = try container.decode(String.self, forKey: .clientId)
         activity = try container.decodeIfPresent(WorkoutActivity.self, forKey: .activity) ?? .running
+        indoor = try container.decodeIfPresent(Bool.self, forKey: .indoor) ?? false
+        imuDistanceM = try container.decodeIfPresent(Double.self, forKey: .imuDistanceM)
         startedAt = try container.decode(Date.self, forKey: .startedAt)
         endedAt = try container.decode(Date.self, forKey: .endedAt)
         movingSeconds = try container.decode(Double.self, forKey: .movingSeconds)
         route = try container.decode([RoutePoint].self, forKey: .route)
         steps = try container.decode([StepSample].self, forKey: .steps)
+        pressureKpa = try container.decodeIfPresent(FootPressures.self, forKey: .pressureKpa)
     }
 }
 
@@ -85,9 +109,11 @@ struct WorkoutSummary: Decodable, Identifiable, Equatable {
     let id: Int
     let clientId: String
     let activity: WorkoutActivity
+    let indoor: Bool
     let startedAt: Date
     let endedAt: Date
     let movingSeconds: Double
+    /// From GPS outdoors, from the shoes' stride lengths indoors.
     let distanceM: Double
     /// Nil on runs too short for GPS pace to mean anything.
     let paceSPerKm: Double?
@@ -101,6 +127,9 @@ struct WorkoutDetail: Decodable, Identifiable {
     /// Segments of [latitude, longitude] pairs.
     let route: [[[Double]]]
     let analysis: WorkoutAnalysis
+    /// Nil for workouts recorded before the average map existed, or
+    /// without enough pressure data.
+    let pressureKpa: FootPressures?
 
     var id: Int { summary.id }
     
@@ -113,7 +142,7 @@ struct WorkoutDetail: Decodable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case route, analysis
+        case route, analysis, pressureKpa
     }
 
     init(from decoder: Decoder) throws {
@@ -121,6 +150,7 @@ struct WorkoutDetail: Decodable, Identifiable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         route = try container.decode([[[Double]]].self, forKey: .route)
         analysis = try container.decode(WorkoutAnalysis.self, forKey: .analysis)
+        pressureKpa = try container.decodeIfPresent(FootPressures.self, forKey: .pressureKpa)
     }
 }
 

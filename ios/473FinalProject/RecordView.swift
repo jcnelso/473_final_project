@@ -1,7 +1,7 @@
 import CoreLocation
 import SwiftUI
 
-/// Start, pause, and finish a run, with a live map and stats.
+/// Start, pause, and finish a run, with live stats and, outdoors, a live map.
 struct RecordView: View {
     @ObservedObject var ble: BLEManager
     @ObservedObject var recorder: WorkoutRecorder
@@ -13,26 +13,26 @@ struct RecordView: View {
     @State private var saveNotice: String?
     /// Remembered between workouts.
     @AppStorage("workoutActivity") private var activity = WorkoutActivity.running
+    /// Remembered between workouts. Indoors there's no GPS or map, and
+    /// distance comes from the shoes.
+    @AppStorage("workoutIndoor") private var indoor = false
+
+    /// While recording, whatever the workout started with; otherwise the
+    /// toggle.
+    private var isIndoor: Bool { recorder.isActive ? recorder.indoor : indoor }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                RouteMapView(segments: recorder.segments, followsUser: true)
-                    .ignoresSafeArea(edges: .horizontal)
-                    .overlay(alignment: .topLeading) {
-                        HStack(spacing: 6) {
-                            ShoeBadge(connection: ble.left)
-                            ShoeBadge(connection: ble.right)
-                            if recorder.isActive {
-                                Badge(
-                                    text: recorder.hasGPSFix ? "GPS" : "No GPS",
-                                    systemImage: "location.fill",
-                                    ok: recorder.hasGPSFix
-                                )
-                            }
-                        }
-                        .padding(10)
-                    }
+                if isIndoor {
+                    badges
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Spacer(minLength: 0)
+                } else {
+                    RouteMapView(segments: recorder.segments, followsUser: true)
+                        .ignoresSafeArea(edges: .horizontal)
+                        .overlay(alignment: .topLeading) { badges }
+                }
 
                 VStack(spacing: 16) {
                     if let warning = locationWarning {
@@ -56,6 +56,7 @@ struct RecordView: View {
                 .padding(20)
                 .background(Color(uiColor: .systemGroupedBackground))
             }
+            .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { recorder.requestLocationPermission() }
@@ -77,15 +78,32 @@ struct RecordView: View {
         }
     }
 
+    private var badges: some View {
+        HStack(spacing: 6) {
+            ShoeBadge(connection: ble.left)
+            ShoeBadge(connection: ble.right)
+            if recorder.isActive && !recorder.indoor {
+                Badge(
+                    text: recorder.hasGPSFix ? "GPS" : "No GPS",
+                    systemImage: "location.fill",
+                    ok: recorder.hasGPSFix
+                )
+            }
+        }
+        .padding(10)
+    }
+
     private var title: String {
+        let label = recorder.activity.label(indoor: recorder.indoor)
         switch recorder.state {
         case .idle: return "Record Workout"
-        case .recording: return "Recording \(recorder.activity.label)"
-        case .paused: return "\(recorder.activity.label) Paused"
+        case .recording: return "Recording \(label)"
+        case .paused: return "\(label) Paused"
         }
     }
 
     private var locationWarning: String? {
+        guard !isIndoor else { return nil }
         switch recorder.authorization {
         case .denied, .restricted:
             return "Location access is off, so this workout won't have a map, distance, or pace. Turn it on in Settings."
@@ -106,11 +124,17 @@ struct RecordView: View {
                 }
                 .pickerStyle(.segmented)
 
+                Picker("Location", selection: $indoor) {
+                    Label("Outdoor", systemImage: "sun.max").tag(false)
+                    Label("Indoor", systemImage: "house").tag(true)
+                }
+                .pickerStyle(.segmented)
+
                 Button {
                     saveNotice = nil
-                    recorder.start(activity)
+                    recorder.start(activity, indoor: indoor)
                 } label: {
-                    Label("Start \(activity.label)", systemImage: "play.fill")
+                    Label("Start \(activity.label(indoor: indoor))", systemImage: "play.fill")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)

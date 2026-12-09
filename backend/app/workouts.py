@@ -3,6 +3,9 @@
 The phone records a run and uploads its GPS route and one row per foot-down.
 The server works out distance, averages, the impact baseline, and the form
 suggestions (app/analysis.py), so the history is the same on every device.
+
+Indoor workouts (treadmill, indoor track) have no route. The phone sends the
+distance it added up from the shoes' stride lengths instead.
 """
 
 import json
@@ -21,6 +24,13 @@ workouts = Blueprint("workouts", __name__, url_prefix="/api")
 MAX_STEPS = 200_000
 MAX_ROUTE_POINTS = 100_000
 MAX_RUN_SECONDS = 24 * 3600
+# Faster than this on average isn't running. Matches the phone's GPS filter
+# (WorkoutRecorder.maxSpeedMps).
+MAX_SPEED_MPS = 12.0
+# Sensors per insole (SensorPacket.fsrCount in the app).
+FSR_COUNT = 11
+# Well above anything a foot produces; larger means a bad value.
+MAX_PRESSURE_KPA = 10_000
 
 STEP_FIELDS = (
     "strike_angle_deg",
@@ -71,6 +81,29 @@ def _list(data, key, limit):
     return value
 
 
+def _pressure(data):
+    """pressure_kpa: {"left": [11 kPa or null] or null, "right": ...}, or
+    absent/null. Returns the same shape with both feet present, or None."""
+    value = data.get("pressure_kpa")
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise _invalid("pressure_kpa must be an object.")
+    feet = {}
+    for foot in analysis.FEET:
+        sensors = value.get(foot)
+        if sensors is None:
+            feet[foot] = None
+            continue
+        if not isinstance(sensors, list) or len(sensors) != FSR_COUNT:
+            raise _invalid(f"pressure_kpa.{foot} must be a list of {FSR_COUNT} values.")
+        feet[foot] = [
+            _number(v, f"pressure_kpa.{foot}[{i}]", 0, MAX_PRESSURE_KPA, optional=True)
+            for i, v in enumerate(sensors)
+        ]
+    return feet if any(feet.values()) else None
+
+
 def _parse_upload(data):
     if not isinstance(data, dict):
         raise ApiError(400, "invalid_json", "Request body must be a JSON object.")
@@ -86,6 +119,18 @@ def _parse_upload(data):
         raise _invalid("ended_at must be after started_at, and within 24 hours of it.")
     # A second of slack for the phone's own rounding.
     moving_seconds = _number(data.get("moving_seconds"), "moving_seconds", 0, span + 1)
+
+    # Optional so runs saved by an older app version still upload.
+    indoor = data.get("indoor", False)
+    if not isinstance(indoor, bool):
+        raise _invalid("indoor must be true or false.")
+    imu_distance_m = None
+    if indoor:
+        imu_distance_m = _number(
+            data.get("imu_distance_m"), "imu_distance_m", 0, MAX_SPEED_MPS * (moving_seconds + 1)
+        )
+        if data.get("route"):
+            raise _invalid("An indoor workout has no route.")
 
     route = []
     for i, point in enumerate(_list(data, "route", MAX_ROUTE_POINTS)):
@@ -122,6 +167,9 @@ def _parse_upload(data):
     return {
         "client_id": client_id,
         "activity": activity,
+        "indoor": indoor,
+        "imu_distance_m": imu_distance_m,
+        "pressure_kpa": _pressure(data),
         "started_at": started_at,
         "ended_at": ended_at,
         "moving_seconds": moving_seconds,
@@ -182,19 +230,23 @@ def create_workout(user, upload):
 
     steps = sorted(upload["steps"], key=lambda s: s["t"])
     route = upload["route"]
-    distance_m = analysis.route_distance_m(_segments(route))
+    if upload["indoor"]:
+        distance_m = upload["imu_distance_m"]
+    else:
+        distance_m = analysis.route_distance_m(_segments(route))
     baseline = _baseline_impact_g(db, user["id"], upload["activity"], upload["started_at"])
     summary, impact_g = analysis.analyze(steps, upload["moving_seconds"], baseline, upload["activity"])
 
     with db:
         cursor = db.execute(
-            "INSERT INTO workouts (user_id, client_id, activity, started_at, ended_at,"
+            "INSERT INTO workouts (user_id, client_id, activity, indoor, started_at, ended_at,"
             " moving_seconds, distance_m, step_count, cadence_spm, impact_g, baseline_impact_g,"
-            " analysis) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " analysis, pressure_kpa) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 user["id"],
                 upload["client_id"],
                 upload["activity"],
+                int(upload["indoor"]),
                 upload["started_at"],
                 upload["ended_at"],
                 upload["moving_seconds"],
@@ -204,6 +256,7 @@ def create_workout(user, upload):
                 impact_g,
                 baseline,
                 json.dumps(summary),
+                json.dumps(upload["pressure_kpa"]) if upload["pressure_kpa"] else None,
             ),
         )
         workout_id = cursor.lastrowid
@@ -236,6 +289,7 @@ def _summary_json(workout):
         "id": workout["id"],
         "client_id": workout["client_id"],
         "activity": workout["activity"],
+        "indoor": bool(workout["indoor"]),
         "started_at": _iso(workout["started_at"]),
         "ended_at": _iso(workout["ended_at"]),
         "moving_seconds": workout["moving_seconds"],
@@ -255,6 +309,7 @@ def _detail_json(workout):
         **_summary_json(workout),
         "route": [[list(p) for p in seg] for seg in _segments(points)],
         "analysis": json.loads(workout["analysis"]),
+        "pressure_kpa": json.loads(workout["pressure_kpa"]) if workout["pressure_kpa"] else None,
     }
 
 
@@ -265,7 +320,9 @@ def _detail_json(workout):
 @login_required
 def upload_workout():
     """Body: client_id, activity ('running' or 'walking'; default running),
-    started_at, ended_at, moving_seconds, route, steps.
+    indoor (default false), imu_distance_m (required when indoor), started_at,
+    ended_at, moving_seconds, route (empty when indoor), steps, pressure_kpa
+    (optional).
     201 with the new workout, or 200 with the stored one for a repeated
     client_id."""
     workout, created = create_workout(g.user, _parse_upload(request.get_json(silent=True)))

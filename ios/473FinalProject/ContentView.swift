@@ -75,7 +75,7 @@ private struct LivePage: View {
                 // Shown once either shoe has sent data; the other shoe's
                 // side reads "--" until it does too.
                 if left.latestPacket != nil || right.latestPacket != nil {
-                    PressureMapCard(left: left.latestPacket?.fsrReadings, right: right.latestPacket?.fsrReadings)
+                    PressureMapCard(leftForces: left.latestPacket?.fsrReadings, rightForces: right.latestPacket?.fsrReadings)
                     StrideSensorCard(left: left.latestPacket, right: right.latestPacket)
                     GaitCard(left: left, right: right)
                 }

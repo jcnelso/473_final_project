@@ -77,13 +77,24 @@ workout tables to an existing database.
 | DELETE | `/api/workouts/<id>` | — | 204 |
 
 An upload is `client_id` (chosen by the phone, so retries don't duplicate),
-`activity` (`"running"` or `"walking"`; defaults to running), `started_at`, `ended_at` (ISO 8601 with a time zone), `moving_seconds`,
+`activity` (`"running"` or `"walking"`; defaults to running), `indoor`
+(defaults to false), `imu_distance_m` (required when indoor), `started_at`, `ended_at` (ISO 8601 with a time zone), `moving_seconds`,
 `route` (`[{segment, t, lat, lon}]`, a new segment after each pause), and
 `steps` (one per foot-down: `foot`, `t`, `strike_angle_deg`, `impact_g`,
 `swing_speed_dps`, `contact_ms`, `stride_length_cm`, `cadence_spm`; any but
 `foot` and `t` may be null). The server computes distance from the route
 (gaps between segments aren't counted), averages, and suggestions; see
-`backend/app/analysis.py`. Other users' workouts return 404.
+`backend/app/analysis.py`. An indoor workout has an empty route, and its
+distance is the `imu_distance_m` the phone added up from the shoes' stride
+lengths. Summaries include `indoor`.
+
+An upload may also carry `pressure_kpa`: `{"left": [...], "right": [...]}`,
+each foot's 11 FSR averages in kPa (sensor 1 first, null for a sensor with no
+readings, or null for the whole foot). The phone averages only packets where
+the foot is on the ground (total insole force ≥ 20 N) and sends a foot only
+after at least 50 such packets. The detail response returns it (null for
+older workouts), and the app draws it as the average stance pressure map on
+the live map's 0–775 kPa scale. Other users' workouts return 404.
 
 The summary follows these rules:
 
@@ -134,7 +145,10 @@ The app has three tabs:
   the screen locked (location and bluetooth-central background modes). If a
   shoe's link drops, the app reconnects to that board directly, which works
   in the background. Paused time, and steps taken while paused, aren't
-  counted.
+  counted. An Outdoor / Indoor toggle sits under Run / Walk: indoors
+  (treadmill, indoor track) there's no GPS or map, and distance and pace
+  come from each shoe's total distance (its IMU stride lengths), averaged
+  over the two feet when both are streaming.
 - **History** lists past runs. A run shows its route, totals, form averages,
   left vs right, and suggestions. A finished run is saved on the phone first
   and uploaded when the server is reachable, so a run recorded without a

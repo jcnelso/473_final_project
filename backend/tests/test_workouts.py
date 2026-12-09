@@ -322,12 +322,48 @@ def test_runs_and_walks_have_separate_baselines(client, token):
     assert walk["impact_vs_baseline_pct"] == pytest.approx(20.0)  # vs walk-1 only
 
 
+def test_indoor_workout_uses_imu_distance_and_has_no_route(client, token):
+    body = {**upload_body(client_id="treadmill", route=[]), "indoor": True, "imu_distance_m": 1600.0}
+    workout = client.post("/api/workouts", json=body, headers=bearer(token)).json["workout"]
+    assert workout["indoor"] is True
+    assert workout["distance_m"] == pytest.approx(1600.0)
+    assert workout["pace_s_per_km"] == pytest.approx(600 / 1.6)
+    assert workout["route"] == []
+
+    outdoor = client.post("/api/workouts", json=upload_body(), headers=bearer(token)).json["workout"]
+    assert outdoor["indoor"] is False
+    listing = client.get("/api/workouts", headers=bearer(token)).json["workouts"]
+    assert sorted(w["indoor"] for w in listing) == [False, True]
+
+
+def test_outdoor_workout_ignores_imu_distance(client, token):
+    body = {**upload_body(), "imu_distance_m": 99.0}
+    workout = client.post("/api/workouts", json=body, headers=bearer(token)).json["workout"]
+    assert workout["distance_m"] == pytest.approx(2000, rel=0.01)
+
+
+def test_average_pressure_is_stored_and_returned(client, token):
+    left = [100.0 + i for i in range(10)] + [None]
+    body = {**upload_body(), "pressure_kpa": {"left": left}}
+    workout = client.post("/api/workouts", json=body, headers=bearer(token)).json["workout"]
+    assert workout["pressure_kpa"] == {"left": left, "right": None}
+    detail = client.get(f"/api/workouts/{workout['id']}", headers=bearer(token)).json["workout"]
+    assert detail["pressure_kpa"] == {"left": left, "right": None}
+
+    plain = client.post("/api/workouts", json=upload_body(client_id="no-map"), headers=bearer(token))
+    assert plain.json["workout"]["pressure_kpa"] is None
+
+
 def test_init_db_adds_activity_to_an_older_database(tmp_path):
     from importlib import resources
 
     path = tmp_path / "old.sqlite"
     schema = resources.files("app").joinpath("schema.sql").read_text()
-    old_schema = "\n".join(line for line in schema.splitlines() if "activity" not in line)
+    old_schema = "\n".join(
+        line
+        for line in schema.splitlines()
+        if not any(new in line for new in ("activity", "indoor", "pressure_kpa"))
+    )
     old = __import__("sqlite3").connect(path)
     old.executescript(old_schema)
     old.execute("INSERT INTO users (email, password_hash, display_name) VALUES ('a@b.c', 'x', 'A')")
@@ -342,7 +378,8 @@ def test_init_db_adds_activity_to_an_older_database(tmp_path):
     with app.app_context():
         init_db()
         init_db()  # safe to run again
-        assert get_db().execute("SELECT activity FROM workouts").fetchone()[0] == "running"
+        row = get_db().execute("SELECT activity, indoor, pressure_kpa FROM workouts").fetchone()
+        assert tuple(row) == ("running", 0, None)
 
 
 def test_workouts_are_private(client, token):
@@ -368,6 +405,15 @@ def test_workouts_are_private(client, token):
         {"route": "nope"},
         {"activity": "cycling"},
         {"activity": None},
+        {"indoor": "yes"},
+        {"indoor": True},  # no imu_distance_m, and a route
+        {"indoor": True, "imu_distance_m": 100.0},  # has a route
+        {"indoor": True, "route": [], "imu_distance_m": -1},
+        {"indoor": True, "route": [], "imu_distance_m": 100_000},  # faster than running
+        {"pressure_kpa": [1, 2]},
+        {"pressure_kpa": {"left": [1.0] * 10}},  # wrong sensor count
+        {"pressure_kpa": {"left": [1.0] * 10 + [-1.0]}},
+        {"pressure_kpa": {"right": ["high"] * 11}},
     ],
 )
 def test_upload_validation(client, token, change):

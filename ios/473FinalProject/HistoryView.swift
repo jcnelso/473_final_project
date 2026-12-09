@@ -24,6 +24,7 @@ struct HistoryView: View {
                         ForEach(store.pending) { workout in
                             WorkoutRow(
                                 activity: workout.activity,
+                                indoor: workout.indoor,
                                 date: workout.startedAt,
                                 distanceM: workout.distanceM,
                                 movingSeconds: workout.movingSeconds,
@@ -47,6 +48,7 @@ struct HistoryView: View {
                         } label: {
                             WorkoutRow(
                                 activity: workout.activity,
+                                indoor: workout.indoor,
                                 date: workout.startedAt,
                                 distanceM: workout.distanceM,
                                 movingSeconds: workout.movingSeconds,
@@ -106,6 +108,7 @@ struct HistoryView: View {
 
 private struct WorkoutRow: View {
     let activity: WorkoutActivity
+    let indoor: Bool
     let date: Date
     let distanceM: Double
     let movingSeconds: Double
@@ -118,10 +121,15 @@ private struct WorkoutRow: View {
             } icon: {
                 Image(systemName: activity.systemImage)
                     .foregroundStyle(.tint)
-                    .accessibilityLabel(activity.label)
+                    .accessibilityLabel(activity.label(indoor: indoor))
             }
             .font(.headline)
             HStack(spacing: 16) {
+                if indoor {
+                    Label("Indoor", systemImage: "house")
+                        .labelStyle(.titleAndIcon)
+                        .accessibilityHidden(true)
+                }
                 Text(RunFormat.distance(distanceM))
                 Text(RunFormat.duration(movingSeconds))
                 Text(pace)
@@ -182,7 +190,7 @@ struct WorkoutDetailView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
-                if workout.routeSegments.contains(where: { !$0.isEmpty }) {
+                if !summary.indoor, workout.routeSegments.contains(where: { !$0.isEmpty }) {
                     RouteMapView(segments: workout.routeSegments)
                         .frame(height: 260)
                         .clipShape(RoundedRectangle(cornerRadius: 18))
@@ -202,6 +210,17 @@ struct WorkoutDetailView: View {
                     Reading(label: "Steps", value: "\(summary.stepCount)")
                 }
 
+                if let pressure = workout.pressureKpa, pressure.left != nil || pressure.right != nil {
+                    PressureMapCard(
+                        left: pressure.left,
+                        right: pressure.right,
+                        title: "Average stance pressure (kPa)",
+                        peakLabel: "Highest",
+                        emptyText: "No data",
+                        showsSensorValues: false
+                    )
+                }
+
                 if analysis.left != nil || analysis.right != nil {
                     FootComparison(left: analysis.left, right: analysis.right, hasBaseline: analysis.hasBaseline)
                 }
@@ -209,7 +228,7 @@ struct WorkoutDetailView: View {
             .padding(20)
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle(Text("\(summary.activity.label) · ") + Text(summary.startedAt, format: .dateTime.month().day().hour().minute()))
+        .navigationTitle(Text("\(summary.activity.label(indoor: summary.indoor)) · ") + Text(summary.startedAt, format: .dateTime.month().day().hour().minute()))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -347,7 +366,8 @@ struct SummaryHelpView: View {
                     help("Cadence", "Steps per minute, counting both feet.")
                     help("Contact time", "How long each foot stays on the ground.")
                     help("Swing speed", "How fast your leg swings forward before landing.")
-                    help("Distance and pace", "From your phone's GPS. Paused time isn't counted.")
+                    help("Average stance pressure", "Each sensor's average pressure while that foot was on the ground, on the same colour scale as the live map.")
+                    help("Distance and pace", "Outdoors, from your phone's GPS. Indoors, from the stride lengths your shoes measure. Paused time isn't counted.")
                 }
             }
             .navigationTitle("About your summary")
