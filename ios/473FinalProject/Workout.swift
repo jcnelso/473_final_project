@@ -257,6 +257,21 @@ enum RunFormat {
         spm.map { "\(Int($0.rounded())) spm" } ?? "--"
     }
 
+    /// "6.5 mph" from a pace, or "--" when there's no pace.
+    static func speed(secondsPerKm: Double?) -> String {
+        guard let secondsPerKm, secondsPerKm.isFinite, secondsPerKm > 0 else { return "--" }
+        return speedMph(metersPerSecond: 1000 / secondsPerKm)
+    }
+
+    static func speedMph(metersPerSecond: Double) -> String {
+        String(format: "%.1f mph", metersPerSecond * 3600 / 1609.344)
+    }
+
+    /// "45.3 in"
+    static func strideInches(cm: Double) -> String {
+        String(format: "%.1f in", cm / 2.54)
+    }
+
     /// "+12% vs baseline"
     static func impact(_ pct: Double?, hasBaseline: Bool) -> String {
         guard hasBaseline else { return "Baseline set" }

@@ -173,7 +173,7 @@ Each notification is 46 bytes, big-endian:
 | 34–37 | Step count (this foot) | uint32 | steps | Each foot-down |
 | 38–41 | Last contact time | uint32 | ms | Each foot-up |
 | 42 | Battery level | uint8 | 1–4 = 25/50/75/100 % (0 = not read yet) | Every packet |
-| 43 | Spare | uint8 | always 0 | — |
+| 43 | Foot progression angle | int8 | 1° (positive = toe-out, negative = toe-in) | Each accepted stride |
 | 44–45 | Cadence | uint16 | steps/min | Each foot-down; 0 after 3 s without a step |
 
 `StepTracker` in `SensorPacket.swift` turns packets into one step per

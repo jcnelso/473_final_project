@@ -87,6 +87,16 @@ enum FootLayout {
     }
 }
 
+/// Pressures are kept in kPa (as stored on the server) and shown in psi.
+enum PressureUnit {
+    static let kpaPerPsi = 6.894757
+
+    /// "63" from a kPa value.
+    static func psiText(_ kpa: Double) -> String {
+        String(format: "%.0f", kpa / kpaPerPsi)
+    }
+}
+
 /// Each FSR's mean pressure in kPa over the packets where the foot was on
 /// the ground, for a workout's average pressure map. Packets in the air
 /// (most of a running stride) read about zero and would wash the map out,
@@ -168,7 +178,7 @@ struct PressureMapCard: View {
     init(
         left: [Double?]?,
         right: [Double?]?,
-        title: String = "Pressure (kPa)",
+        title: String = "Pressure (psi)",
         peakLabel: String = "Peak",
         emptyText: String = "Not connected",
         showsSensorValues: Bool = true,
@@ -196,13 +206,13 @@ struct PressureMapCard: View {
         )
     }
 
-    /// Live map's full red (equivalent to the old 500 N/in²). Running
-    /// forefoot peaks are around 310–620 kPa.
-    static let liveScaleMax = 775.0
-    /// A workout's average stance pressure map's full red. Averages over
-    /// the whole contact run lower than live peaks, so they get a lower
-    /// scale to use more of the colour range.
-    static let averageScaleMax = 500.0
+    /// Live map's full red, in kPa: 110 psi. Running forefoot peaks are
+    /// around 45–90 psi.
+    static let liveScaleMax = 110 * PressureUnit.kpaPerPsi
+    /// A workout's average stance pressure map's full red, in kPa: 50 psi.
+    /// Averages over the whole contact run lower than live peaks, so they
+    /// get a lower scale to use more of the colour range.
+    static let averageScaleMax = 50 * PressureUnit.kpaPerPsi
 
     var body: some View {
         Card(title: title) {
@@ -236,7 +246,7 @@ struct PressureMapCard: View {
             Capsule()
                 .fill(LinearGradient(gradient: PressureColorScale.gradient, startPoint: .leading, endPoint: .trailing))
                 .frame(height: 8)
-            Text("\(Int(scaleMax))+ kPa")
+            Text("\(PressureUnit.psiText(scaleMax))+ psi")
         }
         .font(.caption)
         .foregroundStyle(.secondary)
@@ -246,7 +256,7 @@ struct PressureMapCard: View {
     private static func valueText(_ pressures: [Double?]?, _ index: Int) -> String {
         guard let pressures else { return "--" }
         guard let pressure = pressures[index] else { return "failed" }
-        return String(format: "%.0f", pressure)
+        return PressureUnit.psiText(pressure)
     }
 
     /// Inverse-distance-weighted pressure over a coarse grid, as a bitmap the
@@ -348,7 +358,7 @@ private struct FootPressureMap: View {
 
     private var peakValueText: String {
         guard let peak else { return pressures == nil ? emptyText : "No readings" }
-        return "\(peakLabel) \(Int(peak.value.rounded())) kPa"
+        return "\(peakLabel) \(PressureUnit.psiText(peak.value)) psi"
     }
 
     private var peakSiteText: String {
@@ -400,7 +410,7 @@ private struct FootPressureMap: View {
             PressureMapCard(
                 left: pressures.map { $0 * 0.6 },
                 right: nil,
-                title: "Average stance pressure (kPa)",
+                title: "Average stance pressure (psi)",
                 peakLabel: "Highest",
                 emptyText: "No data",
                 showsSensorValues: false,

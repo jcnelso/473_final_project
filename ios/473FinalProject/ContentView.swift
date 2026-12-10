@@ -102,8 +102,8 @@ private struct ShoeConnectionRow: View {
                     HStack(spacing: 8) {
                         Text(connection.shoe.advertisedName)
                             .font(.subheadline.weight(.semibold))
-                        if let level = connection.latestPacket?.batteryLevel {
-                            BatteryIcon(level: level)
+                        if let packet = connection.latestPacket {
+                            BatteryIcon(raw: packet.batteryRaw)
                         }
                     }
                     Text(statusText)
@@ -140,24 +140,37 @@ private struct ShoeConnectionRow: View {
     }
 }
 
-/// The board reports battery in quarters, so the icon shows exactly that.
+/// An icon for the battery byte the board sent: 0 is an empty red battery,
+/// 1 a quarter in orange, 2–4 half to full. Any other value shows nothing.
 private struct BatteryIcon: View {
-    /// 1–4 quarters, as the board sends it.
-    let level: UInt8
+    /// Byte 42 as sent.
+    let raw: UInt8
 
     var body: some View {
-        Image(systemName: "battery.\(Int(level) * 25)")
-            .font(.subheadline)
-            .foregroundStyle(level <= 1 ? Color.red : Color.secondary)
-            .accessibilityLabel("Battery \(description)")
+        if raw <= 4 {
+            Image(systemName: "battery.\(Int(raw) * 25)")
+                .font(.subheadline)
+                .foregroundStyle(color)
+                .accessibilityLabel("Battery \(description)")
+        }
+    }
+
+    private var color: Color {
+        switch raw {
+        case 0: return .red
+        case 1: return .orange
+        default: return .secondary
+        }
     }
 
     private var description: String {
-        switch level {
-        case 4: return "full"
-        case 3: return "three quarters full"
+        switch raw {
+        case 0: return "empty"
+        case 1: return "low"
         case 2: return "half full"
-        default: return "a quarter full"
+        case 3: return "three quarters full"
+        case 4: return "full"
+        default: return "unknown"
         }
     }
 }
@@ -172,14 +185,27 @@ private struct StrideSensorCard: View {
     var body: some View {
         Card(title: "Stride & foot motion") {
             ComparisonTable(rows: [
-                row("Stride length") { "\($0.strideLengthCm) cm" },
-                row("Total distance") { String(format: "%.1f m", Double($0.totalDistanceDm) / 10) },
-                row("Mounting tilt") { String(format: "%.1f°", $0.mountingTiltDeg) },
+                row("Stride length") { RunFormat.strideInches(cm: Double($0.strideLengthCm)) },
+                // A stride is this foot's step to its next one, and cadence
+                // is this foot's strides per minute, so their product is
+                // speed. Cadence drops to 0 after 3 s still, and so does this.
+                row("Speed") {
+                    RunFormat.speedMph(metersPerSecond: Double($0.strideLengthCm) / 100 * Double($0.cadenceSpm) / 60)
+                },
+                row("Contact time") { "\($0.lastContactMs) ms" },
+                row("Total distance") { String(format: "%.0f yd", Double($0.totalDistanceDm) / 10 / 0.9144) },
                 row("Impact peak") { String(format: "%.2f g", $0.impactPeakG) },
                 row("Swing speed") { "\($0.swingSpeedDps) °/s" },
                 row("Strike angle") { String(format: "%.1f°", $0.strikeAngleDeg) },
+                row("Foot angle") { Self.footAngle($0.footProgressionDeg) },
             ])
         }
+    }
+
+    /// "12° out", "5° in" or "0°".
+    static func footAngle(_ degrees: Int8) -> String {
+        if degrees == 0 { return "0°" }
+        return "\(abs(Int(degrees)))° \(degrees > 0 ? "out" : "in")"
     }
 
     private func row(_ label: String, _ format: (SensorPacket) -> String) -> ComparisonRow {

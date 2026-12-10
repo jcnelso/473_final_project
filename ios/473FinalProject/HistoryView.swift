@@ -200,6 +200,7 @@ struct WorkoutDetailView: View {
                     Stat(label: "Distance", value: RunFormat.distance(summary.distanceM))
                     Stat(label: "Moving time", value: RunFormat.duration(summary.movingSeconds))
                     Stat(label: "Avg pace", value: RunFormat.pace(secondsPerKm: summary.paceSPerKm))
+                    Stat(label: "Avg speed", value: RunFormat.speed(secondsPerKm: summary.paceSPerKm))
                     Stat(label: "Avg cadence", value: RunFormat.cadence(analysis.cadenceSpm))
                 }
 
@@ -214,7 +215,7 @@ struct WorkoutDetailView: View {
                     PressureMapCard(
                         left: pressure.left,
                         right: pressure.right,
-                        title: "Average stance pressure (kPa)",
+                        title: "Average stance pressure (psi)",
                         peakLabel: "Highest",
                         emptyText: "No data",
                         showsSensorValues: false,
@@ -292,7 +293,7 @@ private struct FormReadings: View {
         Reading(label: "Impact", value: RunFormat.impact(metrics.impactVsBaselinePct, hasBaseline: hasBaseline))
         Reading(label: "Contact time", value: metrics.contactMs.map { "\(Int($0.rounded())) ms" } ?? "--")
         Reading(label: "Swing speed", value: metrics.swingSpeedDps.map { "\(Int($0.rounded())) °/s" } ?? "--")
-        Reading(label: "Stride length", value: metrics.strideLengthCm.map { String(format: "%.2f m", $0 / 100) } ?? "--")
+        Reading(label: "Stride length", value: metrics.strideLengthCm.map { RunFormat.strideInches(cm: $0) } ?? "--")
     }
 
     private var strike: String {
@@ -329,7 +330,7 @@ private struct FootComparison: View {
                 }
                 row("Contact") { $0.contactMs.map { "\(Int($0.rounded())) ms" } }
                 row("Swing") { $0.swingSpeedDps.map { "\(Int($0.rounded())) °/s" } }
-                row("Stride") { $0.strideLengthCm.map { String(format: "%.2f m", $0 / 100) } }
+                row("Stride") { $0.strideLengthCm.map { RunFormat.strideInches(cm: $0) } }
                 row("Steps") { "\($0.stepCount)" }
             }
             .font(.subheadline)
@@ -367,7 +368,7 @@ struct SummaryHelpView: View {
                     help("Cadence", "Steps per minute, counting both feet.")
                     help("Contact time", "How long each foot stays on the ground.")
                     help("Swing speed", "How fast your leg swings forward before landing.")
-                    help("Average stance pressure", "Each sensor's average pressure while that foot was on the ground. Its colour scale tops out at \(Int(PressureMapCard.averageScaleMax)) kPa, lower than the live map's, since averages run lower than peaks.")
+                    help("Average stance pressure", "Each sensor's average pressure while that foot was on the ground. Its colour scale tops out at \(PressureUnit.psiText(PressureMapCard.averageScaleMax)) psi, lower than the live map's, since averages run lower than peaks.")
                     help("Distance and pace", "Outdoors, from your phone's GPS. Indoors, from the stride lengths your shoes measure. Paused time isn't counted.")
                 }
             }
