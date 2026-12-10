@@ -39,10 +39,6 @@ struct SensorPacket: Equatable {
     /// Byte 42 exactly as sent, including 0 (not read yet) and any value
     /// outside 1–4, for checking the board.
     let batteryRaw: UInt8
-    /// Foot progression angle in whole degrees: how far the foot points away
-    /// from the direction of walking. Positive is toe-out, negative toe-in.
-    /// Firmware that predates it sends 0 here (the old spare byte).
-    let footProgressionDeg: Int8
     /// Steps per minute for this foot; 0 after 3 s without a step. Sent as
     /// a uint16, widened to match step count.
     let cadenceSpm: UInt32
@@ -84,7 +80,7 @@ struct SensorPacket: Equatable {
         // is treated the same way rather than shown as a bogus level.
         batteryRaw = bytes[42]
         batteryLevel = (1...4).contains(batteryRaw) ? batteryRaw : nil
-        footProgressionDeg = Int8(bitPattern: bytes[43])
+        // Byte 43 is spare.
         cadenceSpm = UInt32(uint16(at: 44))
     }
 }

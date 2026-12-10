@@ -197,15 +197,8 @@ private struct StrideSensorCard: View {
                 row("Impact peak") { String(format: "%.2f g", $0.impactPeakG) },
                 row("Swing speed") { "\($0.swingSpeedDps) °/s" },
                 row("Strike angle") { String(format: "%.1f°", $0.strikeAngleDeg) },
-                row("Foot angle") { Self.footAngle($0.footProgressionDeg) },
             ])
         }
-    }
-
-    /// "12° out", "5° in" or "0°".
-    static func footAngle(_ degrees: Int8) -> String {
-        if degrees == 0 { return "0°" }
-        return "\(abs(Int(degrees)))° \(degrees > 0 ? "out" : "in")"
     }
 
     private func row(_ label: String, _ format: (SensorPacket) -> String) -> ComparisonRow {
